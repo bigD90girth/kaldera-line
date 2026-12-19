@@ -1,0 +1,364 @@
+// KALDERA LINE — game loop and campaign logic.
+//
+// You fly Kaldera-7, a twin-prop amphibian, on evacuation sorties over
+// a caldera lake while an ash wall walks in to close the fields. Ash
+// columns are the shortcut and the trap: they load your wings, raise
+// your stall speed on the tape, and pull your roll. Skim the lake or
+// thread the rain squall to wash clean. Vent thermals lift you free —
+// the strongest lift lives inside the dirtiest air.
+
+import { FEATS, REFITS, SORTIES, baseMods } from './data.js';
+import { ZONES, applyEvent, canWaterLand, decisionCall, gradeLanding, newFlight, stallSpeed, stepFlight } from './flight.js';
+import { draw } from './render.js';
+import { initAudio, isMuted, setMuted, sfx, updateAudio } from './audio.js';
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+canvas.width = 1600; canvas.height = 900;
+
+const save = JSON.parse(localStorage.getItem('kaldera-line') || '{}');
+const state = {
+  screen: 'title', camera: 'chase', t: 0, paused: false,
+  sortie: SORTIES[0], stage: 1, f: null, mods: baseMods(),
+  owned: new Set(save.owned || []), feats: new Set(save.feats || []),
+  credits: save.credits ?? 600, stars: save.stars || {},
+  unlocked: save.unlocked ?? 1, souls: save.souls ?? 0,
+  objectives: [], target: null, targets: [], decision: null,
+  radioIdx: 0, message: '', messageT: 0, landing: null, pay: 0,
+  eventFired: false, decisionFired: false, callBonus: 0, pressOnTarget: false,
+};
+for (const r of REFITS) if (state.owned.has(r.id)) r.apply(state.mods);
+
+function persist() {
+  localStorage.setItem('kaldera-line', JSON.stringify({
+    owned: [...state.owned], feats: [...state.feats], credits: state.credits,
+    stars: state.stars, unlocked: state.unlocked, souls: state.souls,
+  }));
+}
+
+function say(msg, secs = 4) { state.message = msg; state.messageT = secs; }
+function feedback(msg) { state.f.feedback = msg; state.f.feedbackT = 3.2; }
+
+function awardFeat(id) {
+  if (state.feats.has(id)) return;
+  state.feats.add(id);
+  const f = FEATS.find((x) => x.id === id);
+  say(`★ FEAT — ${f.name}: ${f.desc}`, 5); sfx.feat(); persist();
+}
+
+// Ring / pod / pickup / landing targets for a sortie, in flying order.
+function buildTargets(so) {
+  const list = [{ kind: 'ring', x: -900, y: 300, alt: 1500, label: 'DEPARTURE RING', points: 600 }];
+  const podSpots = [[500, -300, 1650], [2100, 700, 1500], [-900, -1500, 1750], [1500, -1200, 1400]];
+  for (let i = 0; i < so.pods; i++) {
+    const [x, y, alt] = podSpots[i % podSpots.length];
+    list.push({ kind: 'pod', x, y, alt, label: `POD RING ${i + 1}/${so.pods} — SPACE TO DROP`, points: 900 });
+  }
+  if (so.evac) list.push({ kind: 'pickup', x: 1180, y: 500, alt: 220, label: `${so.place.toUpperCase()} — LOW PASS TO LIFT ${so.evac}`, points: 800 });
+  list.push({ kind: 'land', x: ZONES.lane.x, y: ZONES.lane.y, alt: 60, label: 'LAKE LANE 4 — LAND HER', points: 1000 });
+  return list;
+}
+
+function startSortie(so) {
+  state.sortie = so; state.stage = 1;
+  state.f = newFlight(so, state.mods);
+  state.targets = buildTargets(so);
+  state.target = state.targets[0];
+  state.decision = null; state.eventFired = false; state.decisionFired = false;
+  state.callBonus = 0; state.pressOnTarget = false; state.landing = null;
+  state.radioIdx = so.id - 1; state.camera = 'chase'; state.paused = false;
+  state.objectives = [
+    { label: 'Thread the departure ring', done: false, active: true, points: 600 },
+    ...(so.pods ? [{ label: `Drop ${so.pods} sensor pods (Space)`, done: false, points: 900 * so.pods }] : []),
+    ...(so.evac ? [{ label: `Lift ${so.evac} souls at ${so.place}`, done: false, points: 800 }] : []),
+    { label: 'Bonus: wash ash on a skim', done: false, points: 500 },
+    { label: 'Land Lake Lane 4, graded', done: false, points: 1000 },
+  ];
+  state.screen = 'fly';
+  say(`SORTIE ${so.id} — ${so.name}. ${so.brief}`, 7);
+}
+
+function completeObjective(match) {
+  const o = state.objectives.find((x) => !x.done && x.label.includes(match));
+  if (o) { o.done = true; }
+  const next = state.objectives.find((x) => !x.done);
+  state.objectives.forEach((x) => { x.active = x === next; });
+}
+
+function advanceTarget() {
+  state.targets.shift();
+  state.target = state.targets[0] || null;
+  state.stage = state.target?.kind === 'land' ? 3 : state.target?.kind === 'ring' ? 1 : 2;
+  // the decision call lands when the run home begins
+  if (state.target?.kind === 'land' && !state.decisionFired) {
+    state.decisionFired = true;
+    state.decision = decisionCall(state.f, state.sortie, state.mods);
+    sfx.call();
+  }
+}
+
+function answerCall(key) {
+  if (!state.decision) return;
+  const f = state.f;
+  f.calls++;
+  if (f.calls >= 5) awardFeat('callmade');
+  if (key === '2') {
+    f.pressedOn = true; state.pressOnTarget = true;
+    state.callBonus = 300;
+    state.targets.unshift({ kind: 'pod', x: 500, y: -300, alt: 1600, label: 'ONE MORE POD — VENT RING', points: 1200 });
+    state.target = state.targets[0]; state.stage = 2;
+    say('PRESS ON. One more pod through the vent ring, then home heavy.', 5);
+  } else {
+    state.callBonus = 0;
+    say(canWaterLand(f) ? 'STRAIGHT IN. Lane 4, lamps lit, bring her home.' : 'RIM STRIP 14 it is. Dry ground, longer leg.', 5);
+    if (!canWaterLand(f)) {
+      state.target = { kind: 'land', x: ZONES.strip.x, y: ZONES.strip.y, alt: 120, label: 'RIM STRIP 14 — LAND HER', points: 1000 };
+      state.targets = [state.target];
+    }
+  }
+  state.decision = null;
+}
+
+function dropPod() {
+  const f = state.f, t = state.target;
+  if (!t || t.kind !== 'pod') { feedback('NO POD RING IN RANGE'); return; }
+  const dist = Math.hypot(t.x - f.x, t.y - f.y);
+  f.podsDropped++;
+  sfx.pod();
+  if (dist < 700 + state.sortie.ring * 8 && Math.abs(f.alt - t.alt) < 650) {
+    f.podsHit++;
+    const pts = Math.round(t.points * state.mods.podScore * (1 + f.mult));
+    f.score += pts;
+    feedback(`POD AWAY — THROUGH THE RING +${pts}`);
+    if (f.podsHit >= state.sortie.pods) { completeObjective('sensor pods'); awardFeat('podace'); }
+    advanceTarget();
+  } else {
+    feedback(`POD AWAY — ${Math.round(dist)} m SHORT OF THE RING`);
+  }
+}
+
+function finishLanding() {
+  const f = state.f, so = state.sortie;
+  const offset = Math.abs(f.y - state.target.y) * 0.4;
+  const grade = gradeLanding(f, so, state.mods, offset);
+  grade.stars = grade.points >= 820 ? 3 : grade.points >= 580 ? 2 : 1;
+  f.score += grade.points * (1 + f.mult) + state.callBonus;
+  state.pay = Math.round((grade.points / 2 + f.evacuees * 60 * state.mods.evacPay + state.callBonus) * state.mods.decisionPay);
+  state.credits += state.pay;
+  state.souls += f.evacuees;
+  state.stars[so.id] = Math.max(state.stars[so.id] || 0, grade.stars);
+  state.unlocked = Math.min(8, Math.max(state.unlocked, so.id + 1));
+  state.landing = grade;
+  completeObjective('Land on Lake Lane');
+  // feats, checked against the flight just flown
+  if (f.ash < 10) awardFeat('cleanwings');
+  if (f.ash > 70) awardFeat('heavyash');
+  if (f.washed >= 40) awardFeat('skimwash');
+  if (f.thermalGain >= 300) awardFeat('thermalrider');
+  if (f.rings >= 3) awardFeat('ringstreak');
+  if (grade.sink < 120) awardFeat('greased');
+  if (grade.centre < 25) awardFeat('centreline');
+  if (f.fuel < 15) awardFeat('bingo');
+  if (f.damage.floatL < 55 || f.damage.floatR < 55) awardFeat('onefloat');
+  if (f.damage.flap < 70) awardFeat('splitflap');
+  if (f.damage.engineR < 75) awardFeat('roughengine');
+  if (f.pressedOn) awardFeat('presson');
+  if (so.id === 8) awardFeat('lastplane');
+  if (Object.keys(state.stars).length >= 8) awardFeat('eightlanes');
+  persist();
+  state.screen = 'landing';
+  sfx.land();
+}
+
+// ------------------------------------------------------------- input
+const keys = new Set();
+let mouseSteer = null;
+addEventListener('keydown', (e) => {
+  initAudio();
+  const k = e.key.toLowerCase();
+  keys.add(k);
+  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+  if (k === 'c' && state.screen === 'fly') {
+    state.camera = state.camera === 'chase' ? 'cockpit' : 'chase';
+    say(state.camera === 'cockpit' ? 'COCKPIT — V wipes the ash off the glass' : 'CHASE VIEW', 2.5);
+  }
+  if (k === 'v' && state.f) { state.f.glass = Math.max(0, state.f.glass - 55); feedback('GLASS WIPED'); }
+  if (k === 'f' && state.f) { state.f.flap = state.f.flap ? 0 : 1; feedback(state.f.flap ? 'FLAPS DOWN — STALL −9 KT' : 'FLAPS UP'); }
+  if (k === 'p') state.paused = !state.paused;
+  if (k === 'm') { setMuted(!isMuted()); say(isMuted() ? 'SOUND OFF' : 'SOUND ON', 2); }
+  if ((k === '1' || k === '2') && state.decision) answerCall(k);
+  if (k === ' ' && state.screen === 'fly') dropPod();
+  if (k === 'enter') {
+    if (state.screen === 'title' || state.screen === 'campaign') startSortie(state.sortie);
+    else if (state.screen === 'landing') state.screen = 'campaign';
+  }
+  if (k === ' ' && state.screen === 'landing') startSortie(state.sortie);
+  if (k === 'escape') state.screen = state.screen === 'fly' ? 'campaign' : 'title';
+  if (state.screen === 'campaign') {
+    if (k === 'arrowright') state.sortie = SORTIES[Math.min(7, state.sortie.id)];
+    if (k === 'arrowleft') state.sortie = SORTIES[Math.max(0, state.sortie.id - 2)];
+    if (k === 'r') buyNextRefit();
+  }
+  if (k === 'r' && state.screen === 'landing') { state.screen = 'campaign'; buyNextRefit(); }
+});
+addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+canvas.addEventListener('pointerdown', (e) => {
+  initAudio();
+  const r = canvas.getBoundingClientRect();
+  const x = (e.clientX - r.left) * 1600 / r.width, y = (e.clientY - r.top) * 900 / r.height;
+  if (state.screen === 'title') { startSortie(state.sortie); return; }
+  if (state.screen === 'campaign') {
+    SORTIES.forEach((so, i) => {
+      const cx = 70 + (i % 4) * 372, cy = 186 + Math.floor(i / 4) * 252;
+      if (x > cx && x < cx + 348 && y > cy && y < cy + 228 && so.id <= state.unlocked) {
+        state.sortie = so; startSortie(so);
+      }
+    });
+    return;
+  }
+  if (state.decision && x > 846 && x < 1146 && y > 300 && y < 496) {
+    answerCall(y < 440 ? '1' : '2'); return;
+  }
+  mouseSteer = { x, y };
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!mouseSteer) return;
+  const r = canvas.getBoundingClientRect();
+  mouseSteer = { x: (e.clientX - r.left) * 1600 / r.width, y: (e.clientY - r.top) * 900 / r.height };
+});
+addEventListener('pointerup', () => { mouseSteer = null; });
+
+function buyNextRefit() {
+  const next = REFITS.find((r) => !state.owned.has(r.id));
+  if (!next) { say('ALL 16 REFITS FITTED', 3); return; }
+  if (state.credits < next.cost) { say(`${next.name} costs ${next.cost}cr — you hold ${state.credits}cr`, 4); return; }
+  state.credits -= next.cost; state.owned.add(next.id); next.apply(state.mods);
+  say(`FITTED: ${next.name} — ${next.desc}`, 5); sfx.feat(); persist();
+}
+
+function readInput() {
+  const input = { roll: 0, pitch: 0, throttle: 0 };
+  if (keys.has('arrowleft') || keys.has('a')) input.roll -= 1;
+  if (keys.has('arrowright') || keys.has('d')) input.roll += 1;
+  if (keys.has('arrowup') || keys.has('w')) input.pitch += 1;
+  if (keys.has('arrowdown') || keys.has('s')) input.pitch -= 1;
+  if (keys.has('shift')) input.throttle += 1;
+  if (keys.has('control')) input.throttle -= 1;
+  if (mouseSteer) {
+    input.roll = Math.max(-1, Math.min(1, (mouseSteer.x - 800) / 420));
+    input.pitch = Math.max(-1, Math.min(1, (520 - mouseSteer.y) / 340));
+  }
+  return input;
+}
+
+// ---------------------------------------------------------- simulation
+let last = performance.now(), stallBeep = 0, mult8Time = 0;
+function tick(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  state.t += dt;
+  if (state.messageT > 0) state.messageT -= dt;
+  if (state.screen === 'fly' && !state.paused && state.f) {
+    const f = state.f, so = state.sortie;
+    const prevAsh = f.ash, prevWashed = f.washed;
+    stepFlight(f, so, state.mods, readInput(), dt);
+    if (f.feedbackT > 0) f.feedbackT -= dt;
+    if (f.mult === 3) { mult8Time += dt; if (mult8Time > 10) awardFeat('caldera8'); }
+    else mult8Time = 0;
+    if (f.env.inColumn && prevAsh < 30 && f.ash >= 30) feedback('ASH LOADING — STALL SPEED RISING ON THE TAPE');
+    if (f.washed - prevWashed > 0 && f.ash < 12 && prevWashed < 40 && f.washed >= 40) {
+      completeObjective('wash ash'); sfx.wash();
+    }
+    if (f.env.inSquall && f.washed > prevWashed) awardFeat('squallbath');
+    if (f.env.stalled) { stallBeep -= dt; if (stallBeep <= 0) { sfx.stall(); stallBeep = 0.7; } }
+    // damage event, mid-work stage, named in the brief
+    if (!state.eventFired && so.event && state.stage === 2 && f.time > 26) {
+      state.eventFired = true;
+      say(applyEvent(f, so.event), 6); sfx.damage();
+    }
+    // targets
+    const t = state.target;
+    if (t) {
+      const dist = Math.hypot(t.x - f.x, t.y - f.y);
+      if (t.kind === 'ring' && dist < 620 && Math.abs(f.alt - t.alt) < 700) {
+        f.rings++; const pts = t.points * (1 + f.mult); f.score += pts;
+        feedback(`CLEAN THROUGH THE RING +${pts} · BALL CENTRED`); sfx.ring();
+        completeObjective('departure ring'); advanceTarget();
+      } else if (t.kind === 'pickup' && dist < 650 && f.alt < 420) {
+        f.evacuees = so.evac; f.score += t.points * (1 + f.mult);
+        feedback(`${so.evac} SOULS ABOARD — ${so.place.toUpperCase()} IS EMPTY`);
+        completeObjective('souls at'); advanceTarget();
+      } else if (t.kind === 'land' && dist < 900 && f.alt <= 46) {
+        const stall = stallSpeed(f.ash, state.mods, f.flap);
+        if (f.speed > stall + 58 || f.vspeed < -980) {
+          say('TOO HOT — GO AROUND. Bleed speed, flaps down, skim to wash if she is heavy.', 5);
+          f.alt = 240; f.vspeed = 420;
+        } else if (!canWaterLand(f) && t.label.includes('LAKE') && state.callBonus === 0 && f.pressedOn) {
+          say('SHE WILL NOT FLOAT ON THAT FLOAT — RIM STRIP 14, EAST SHORE.', 6);
+          state.target = { kind: 'land', x: ZONES.strip.x, y: ZONES.strip.y, alt: 120, label: 'RIM STRIP 14 — LAND HER', points: 1000 };
+          state.targets = [state.target]; f.alt = 260; f.vspeed = 400;
+        } else {
+          f.landed = true; finishLanding();
+        }
+      }
+    }
+    if (f.wall <= 0 && state.screen === 'fly') {
+      say('THE ASH WALL HAS THE FIELDS. Lane 4 lamps are going out — land NOW, anywhere on the lake.', 6);
+      f.wall = 20; // grace, then she must be down
+      if (!state.target || state.target.kind !== 'land') {
+        state.target = { kind: 'land', x: f.x, y: f.y, alt: 40, label: 'PUT HER ON THE LAKE — NOW', points: 600 };
+        state.targets = [state.target]; state.stage = 3;
+      }
+    }
+    if (f.alt <= 2 && f.vspeed < -1050) { f.crashed = true; say('HARD ARRIVAL. She floats, barely. Enter for the campaign map.', 8); state.screen = 'campaign'; }
+    updateAudio(f, true);
+  } else if (state.f) updateAudio(state.f, false);
+  draw(ctx, state);
+  requestAnimationFrame(tick);
+}
+
+// ------------------------------------------------------ screenshot poses
+// ?shot=duel|cockpit|campaign|landing — deterministic poses of the real
+// game for screenshots/, same code the player flies.
+const shot = new URLSearchParams(location.search).get('shot');
+if (shot) {
+  startSortie(SORTIES[4]); // sortie 5: ASH ON THE WINGS, front III
+  const f = state.f;
+  Object.assign(f, {
+    x: -300, y: 100, alt: 1520, heading: 84, speed: 124, bank: 21, pitch: 3,
+    throttle: 0.68, ash: 46, fuel: 118, score: 18450, streakTime: 31, mult: 2,
+    wall: 192, rings: 2, podsHit: 1, evacuees: 0, glass: 58,
+  });
+  f.damage.floatL = 38; f.damage.engineR = 74;
+  f.feedback = 'COORDINATED TURN · 21° BANK  +616'; f.feedbackT = 99;
+  state.stage = 2; state.radioIdx = 0;
+  state.objectives = [
+    { label: 'Thread the departure ring', done: true, points: 600 },
+    { label: 'Drop 3 sensor pods (Space)', done: false, active: true, points: 2700 },
+    { label: 'Lift 7 souls at Cinderfall Post', done: false, points: 800 },
+    { label: 'Bonus: wash ash on a skim', done: true, points: 500 },
+    { label: 'Land Lake Lane 4, graded', done: false, points: 1000 },
+  ];
+  state.target = { kind: 'pod', x: 650, y: -250, alt: 1600, label: 'POD RING 2/3 — SPACE TO DROP', points: 900 };
+  state.decision = decisionCall(f, state.sortie, state.mods);
+  state.credits = 2140; state.souls = 24; state.unlocked = 6;
+  state.stars = { 1: 3, 2: 3, 3: 2, 4: 2 };
+  ['ashplow', 'washbar', 'bigfloats', 'tank', 'trimtab', 'wiper'].forEach((id) => state.owned.add(id));
+  ['cleanwings', 'skimwash', 'ringstreak', 'greased', 'callmade', 'squallbath'].forEach((id) => state.feats.add(id));
+  if (shot === 'cockpit') { state.camera = 'cockpit'; state.decision = null; }
+  if (shot === 'campaign') { state.screen = 'campaign'; state.decision = null; }
+  if (shot === 'landing') {
+    state.decision = null; f.ash = 63; f.fuel = 31; f.speed = 86; f.vspeed = -140;
+    f.evacuees = 7; f.podsHit = 3; f.wall = 74; f.score = 31200; state.callBonus = 300;
+    state.target = { kind: 'land', x: ZONES.lane.x, y: ZONES.lane.y, alt: 40, label: 'LAKE LANE 4', points: 1000 };
+    f.y = ZONES.lane.y + 30;
+    finishLanding();
+  }
+  state.t = 12.4;
+  draw(ctx, state);
+} else {
+  state.f = newFlight(state.sortie, state.mods);
+  Object.assign(state.f, { ash: 34, bank: 18, speed: 122, alt: 1500, wall: 252 });
+  state.target = { kind: 'ring', x: 700, y: 100, alt: 1550, label: 'DEPARTURE RING', points: 600 };
+  requestAnimationFrame(tick);
+}
+if (shot) { state.paused = true; state.shotMode = true; state.messageT = 0; const drawOnly = () => { draw(ctx, state); requestAnimationFrame(drawOnly); }; requestAnimationFrame(drawOnly); }
