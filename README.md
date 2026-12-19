@@ -52,6 +52,15 @@ all three prices at once.
   multiplier; airframe diagram, fuel and ASH LOAD to the right;
   seven lit analog gauges along the bottom; speed and altitude tapes
   with the stall band moving as the wings load up.
+- **A shore worth flying home to.** The ash wall comes in as three
+  layered sheets with a scalloped, dawn-lit leading edge, embers
+  drifting out of its face and an ash curtain falling off its foot.
+  Vent thermals stand over the lava as rising rings and spiral
+  sparks, so the free lift is something you can see and aim for.
+  Emberwick's windows and church clock burn on the near shore, Rim
+  Strip 14 keeps its edge lamps and threshold greens lit through
+  the dusk, and ash cakes the wings in speckles and streaks that
+  thicken with the load and shed behind the trailing edges.
 - **Two cameras.** Chase view by default, the aeroplane big in frame.
   Key C puts you in the cockpit — lit six-pack, yoke moving with your
   inputs, ash dusting the glass, V to wipe an arc clear.

@@ -5,6 +5,11 @@
 // countdown and heading tape top, airframe / fuel / ASH LOAD / decision
 // call right, seven lit analog gauges along the bottom, speed and
 // altitude tapes with the ash-raised stall band creeping up the tape.
+// Round 2 visual leap: the ash wall is three volumetric layers with a
+// lit scalloped leading edge and drifting embers, vent thermals show
+// as rising rings and spiral sparks over the lava, Emberwick village
+// and Rim Strip 14 burn their lamps on the shore, and ash speckles
+// the wings and sheds behind them in proportion to the real load.
 
 import { FRONTS, MULTIPLIERS, RADIO, REFITS, FEATS, SORTIES } from './data.js';
 import { ZONES, fmtClock, stallSpeed } from './flight.js';
@@ -110,8 +115,135 @@ function drawTerrain(c, s) {
   drawIsland(c, 1180 - shift * 0.8, 640, s);
   village(c, 150 - shift * 0.6, 612, 14, 21);
   village(c, 1330 - shift * 0.6, 606, 11, 77);
+  // Emberwick on the near shore and Rim Strip 14, lamps lit, both
+  // reflected in the lake — the places the sorties are flown for
+  drawEmberwick(c, 352 - shift * 0.6, 650, s);
+  drawStrip(c, 1074 - shift * 0.6, s);
   // Lake Lane 4: buoy line with lamps, the way home
   drawLane(c, s);
+  // foreground shore silhouettes, pines and lamps, for depth
+  drawShoreCorner(c, 0, 1, s);
+  drawShoreCorner(c, W, -1, s);
+}
+
+// Emberwick: a row of lit houses, a church tower, a pier with lamps.
+// Windows burn warm, reflections streak down the water.
+function drawEmberwick(c, x, y, s) {
+  // shore shelf
+  c.fillStyle = '#241f4a';
+  c.beginPath(); c.moveTo(x - 26, y + 30); c.quadraticCurveTo(x + 96, y + 6, x + 224, y + 30);
+  c.lineTo(x + 224, y + 44); c.lineTo(x - 26, y + 44); c.closePath(); c.fill();
+  for (let i = 0; i < 7; i++) {
+    const hx = x + i * 30 + rnd(i + 210) * 8, hw = 24 + rnd(i + 220) * 10;
+    const hh = 20 + rnd(i + 230) * 14, hy = y + 26 - hh;
+    c.fillStyle = i % 2 ? '#2e2858' : '#383064'; c.fillRect(hx, hy, hw, hh);
+    c.fillStyle = '#1b1740';
+    c.beginPath(); c.moveTo(hx - 3, hy); c.lineTo(hx + hw / 2, hy - 11); c.lineTo(hx + hw + 3, hy); c.closePath(); c.fill();
+    // ash-grey dusting on the roofs, thicker toward the wall
+    c.fillStyle = 'rgba(150,140,175,0.45)';
+    c.beginPath(); c.moveTo(hx - 3, hy); c.lineTo(hx + hw / 2, hy - 11); c.lineTo(hx + hw + 3, hy);
+    c.lineTo(hx + hw * 0.7, hy - 2); c.lineTo(hx + hw * 0.3, hy - 2); c.closePath(); c.fill();
+    for (let wnd = 0; wnd < 3; wnd++) {
+      if (rnd(i * 7 + wnd + 240) < 0.25) continue;
+      const wx = hx + 4 + wnd * (hw - 10) / 2, wy = hy + 6 + (wnd % 2) * 9;
+      c.fillStyle = rnd(i + wnd + 250) > 0.3 ? '#ffd98a' : '#aee6ff';
+      c.fillRect(wx, wy, 5, 6);
+      c.fillStyle = 'rgba(255,217,138,0.28)'; c.fillRect(wx + 1, y + 42, 3, 18 + rnd(i + wnd) * 22);
+    }
+  }
+  // church tower with spire and a lit clock
+  const tx = x + 196;
+  c.fillStyle = '#332c60'; c.fillRect(tx, y - 44, 26, 70);
+  c.fillStyle = '#1b1740';
+  c.beginPath(); c.moveTo(tx - 4, y - 44); c.lineTo(tx + 13, y - 84); c.lineTo(tx + 30, y - 44); c.closePath(); c.fill();
+  c.fillStyle = '#ffe9bd'; c.beginPath(); c.arc(tx + 13, y - 30, 8, 0, 7); c.fill();
+  c.strokeStyle = '#332c60'; c.lineWidth = 2;
+  c.beginPath(); c.moveTo(tx + 13, y - 30); c.lineTo(tx + 13, y - 36); c.moveTo(tx + 13, y - 30); c.lineTo(tx + 18, y - 28); c.stroke();
+  c.fillStyle = '#ffd98a'; c.fillRect(tx + 9, y - 8, 8, 12);
+  // pier reaching into the lake, lamps along it
+  c.fillStyle = '#241f4a'; c.fillRect(x + 58, y + 40, 92, 7);
+  for (let i = 0; i < 4; i++) {
+    const lx = x + 66 + i * 28, flick = 0.75 + Math.sin(s.t * 3 + i * 1.7) * 0.25;
+    c.strokeStyle = '#171233'; c.lineWidth = 3;
+    c.beginPath(); c.moveTo(lx, y + 40); c.lineTo(lx, y + 22); c.stroke();
+    const g = c.createRadialGradient(lx, y + 19, 1, lx, y + 19, 17);
+    g.addColorStop(0, `rgba(255,220,150,${0.85 * flick})`); g.addColorStop(1, 'rgba(255,200,110,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(lx, y + 19, 17, 0, 7); c.fill();
+    c.fillStyle = '#ffe9bd'; c.beginPath(); c.arc(lx, y + 19, 3.4, 0, 7); c.fill();
+    c.fillStyle = 'rgba(255,217,138,0.35)'; c.fillRect(lx - 1.5, y + 48, 3, 26);
+  }
+  text(c, 'EMBERWICK', x + 8, y - 16, 15, 'rgba(255,233,189,0.92)', 'left', 900);
+}
+
+// Rim Strip 14: the dry strip east, edge lamps and threshold lights
+// burning through the dusk — the decision call's other answer, visible.
+function drawStrip(c, cx, s) {
+  const farY = 644, nearY = 704, farHalf = 40, nearHalf = 96;
+  // cleared ground + asphalt in perspective
+  c.fillStyle = '#2a2450';
+  c.beginPath(); c.moveTo(cx - farHalf - 26, farY + 4); c.lineTo(cx + farHalf + 26, farY + 4);
+  c.lineTo(cx + nearHalf + 34, nearY + 8); c.lineTo(cx - nearHalf - 34, nearY + 8); c.closePath(); c.fill();
+  const ag = c.createLinearGradient(0, farY, 0, nearY);
+  ag.addColorStop(0, '#3a3f5e'); ag.addColorStop(1, '#262b47');
+  c.fillStyle = ag;
+  c.beginPath(); c.moveTo(cx - farHalf, farY); c.lineTo(cx + farHalf, farY);
+  c.lineTo(cx + nearHalf, nearY); c.lineTo(cx - nearHalf, nearY); c.closePath(); c.fill();
+  // centreline dashes, widening toward the viewer
+  c.fillStyle = 'rgba(244,241,232,0.9)';
+  for (let i = 0; i < 6; i++) {
+    const t = i / 6, y = farY + 8 + t * (nearY - farY - 18), w = 3 + t * 6, h = 7 + t * 10;
+    c.fillRect(cx - w / 2, y, w, h);
+  }
+  // edge lamps, amber, with glow and water-side reflections
+  for (let i = 0; i < 7; i++) {
+    const t = i / 6, y = farY + 4 + t * (nearY - farY - 4);
+    const half = farHalf + t * (nearHalf - farHalf);
+    for (const side of [-1, 1]) {
+      const lx = cx + side * (half + 9);
+      const g = c.createRadialGradient(lx, y, 1, lx, y, 15);
+      g.addColorStop(0, 'rgba(255,190,90,0.9)'); g.addColorStop(1, 'rgba(255,170,60,0)');
+      c.fillStyle = g; c.beginPath(); c.arc(lx, y, 15, 0, 7); c.fill();
+      c.fillStyle = '#ffd98a'; c.beginPath(); c.arc(lx, y, 3.2 + t * 1.6, 0, 7); c.fill();
+    }
+  }
+  // threshold greens far, end reds near, windsock by the threshold
+  for (let i = -2; i <= 2; i++) {
+    c.fillStyle = '#2ee66a'; c.beginPath(); c.arc(cx + i * 18, farY - 3, 3.6, 0, 7); c.fill();
+    c.fillStyle = '#ff4b3e'; c.beginPath(); c.arc(cx + i * 40, nearY + 5, 4.4, 0, 7); c.fill();
+  }
+  const wx = cx + farHalf + 44;
+  c.strokeStyle = '#171233'; c.lineWidth = 3;
+  c.beginPath(); c.moveTo(wx, farY + 16); c.lineTo(wx, farY - 26); c.stroke();
+  c.fillStyle = ORANGE;
+  c.beginPath(); c.moveTo(wx, farY - 26);
+  c.quadraticCurveTo(wx + 26, farY - 30 + Math.sin(s.t * 2.2) * 3, wx + 40, farY - 20);
+  c.quadraticCurveTo(wx + 22, farY - 16, wx, farY - 15); c.closePath(); c.fill();
+  rr(c, cx - 86, nearY - 34, 172, 30, 15); c.fillStyle = 'rgba(10,16,34,0.78)'; c.fill();
+  text(c, 'RIM STRIP 14', cx, nearY - 12, 17, '#ffe9bd', 'center', 900);
+}
+
+// Dark foreground shore in a bottom corner: pines, a lamp or two,
+// the lake lapping at the edge. dir=+1 grows right from x=0.
+function drawShoreCorner(c, x, dir, s) {
+  c.fillStyle = '#191438';
+  c.beginPath(); c.moveTo(x, H);
+  c.quadraticCurveTo(x + dir * 210, 800, x + dir * 330, 856);
+  c.lineTo(x + dir * 330, H); c.closePath(); c.fill();
+  for (let i = 0; i < 16; i++) {
+    const px = x + dir * (14 + rnd(i + (dir > 0 ? 400 : 460)) * 270);
+    const py = 872 - rnd(i + 420) * 46, ph = 44 + rnd(i + 440) * 52;
+    c.fillStyle = i % 3 ? '#12283e' : '#17334a';
+    c.beginPath(); c.moveTo(px, py - ph); c.lineTo(px - ph * 0.30, py); c.lineTo(px + ph * 0.30, py); c.closePath(); c.fill();
+    c.beginPath(); c.moveTo(px, py - ph * 0.78); c.lineTo(px - ph * 0.22, py - ph * 0.28);
+    c.lineTo(px + ph * 0.22, py - ph * 0.28); c.closePath(); c.fill();
+  }
+  for (let i = 0; i < 3; i++) {
+    const lx = x + dir * (60 + i * 96), ly = 838 - i * 8;
+    const g = c.createRadialGradient(lx, ly, 1, lx, ly, 22);
+    g.addColorStop(0, 'rgba(255,220,150,0.85)'); g.addColorStop(1, 'rgba(255,200,110,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(lx, ly, 22, 0, 7); c.fill();
+    c.fillStyle = '#ffe9bd'; c.beginPath(); c.arc(lx, ly, 3.6, 0, 7); c.fill();
+  }
 }
 
 function village(c, x, y, n, seed) {
@@ -184,17 +316,68 @@ function drawAsh(c, s) {
       c.stroke();
     }
   }
-  // THE ASH WALL, walking in from the right, taller than the rim
-  const wallX = 1560 - Math.min(1, 1 - s.f.wall / s.sortie.wall) * 240;
-  for (let i = 0; i < 30; i++) {
-    const y = 90 + i * 22, r = 120 + rnd(i + 4) * 110;
-    const x = wallX + Math.sin(s.t * 0.4 + i) * 22 + rnd(i) * 90;
+  // THE ASH WALL, walking in from the right, taller than the rim.
+  // Three volumetric layers: a pale back sheet, a mid body, and a
+  // dark front with a scalloped leading edge the dawn catches orange.
+  // An anvil spreads over the top; embers drift out of the face and
+  // an ash curtain falls from its foot onto the lake.
+  const prog = Math.min(1, Math.max(0, 1 - s.f.wall / s.sortie.wall));
+  const wallX = 1460 - prog * 650;
+  const layers = [
+    { off: 170, col: '122,108,162', a: 0.34, rMin: 170, rVar: 150, n: 16, seed: 4 },
+    { off: 78, col: '84,72,122', a: 0.50, rMin: 140, rVar: 120, n: 20, seed: 40 },
+    { off: 0, col: '52,44,82', a: 0.66, rMin: 115, rVar: 105, n: 24, seed: 80 },
+  ];
+  for (const L of layers) {
+    for (let i = 0; i < L.n; i++) {
+      const y = 40 + (i / (L.n - 1)) * 600;
+      const r = L.rMin + rnd(i + L.seed) * L.rVar;
+      const x = wallX + L.off + Math.sin(s.t * 0.35 + i * 1.3 + L.seed) * 26 + rnd(i + L.seed + 2) * 70;
+      const g = c.createRadialGradient(x, y, 6, x, y, r);
+      g.addColorStop(0, `rgba(${L.col},${L.a})`); g.addColorStop(0.7, `rgba(${L.col},${L.a * 0.55})`);
+      g.addColorStop(1, `rgba(${L.col},0)`);
+      c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+    }
+  }
+  // anvil top spreading left over the rim
+  for (let i = 0; i < 10; i++) {
+    const x = wallX - 60 - i * 62 + Math.sin(s.t * 0.3 + i) * 14, y = 66 + rnd(i + 130) * 46;
+    const r = 96 + rnd(i + 140) * 80;
     const g = c.createRadialGradient(x, y, 6, x, y, r);
-    g.addColorStop(0, 'rgba(58,50,86,0.62)'); g.addColorStop(1, 'rgba(58,50,86,0)');
+    g.addColorStop(0, 'rgba(70,60,108,0.55)'); g.addColorStop(1, 'rgba(70,60,108,0)');
     c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
   }
-  c.fillStyle = 'rgba(255,138,42,0.08)';
-  c.fillRect(wallX - 130, 60, 60, 560); // lit leading edge
+  // scalloped leading edge: billows rolling over each other, each
+  // rim-lit orange on its dawn side, dark core behind
+  for (let i = 0; i < 13; i++) {
+    const y = 96 + i * 46, r = 54 + rnd(i + 160) * 40;
+    const x = wallX - 96 + Math.sin(s.t * 0.55 + i * 1.7) * 18 - (i % 2) * 26;
+    const g = c.createRadialGradient(x - r * 0.35, y - r * 0.2, 4, x, y, r);
+    g.addColorStop(0, 'rgba(148,128,180,0.75)'); g.addColorStop(0.55, 'rgba(74,64,112,0.72)');
+    g.addColorStop(1, 'rgba(52,44,82,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+    c.strokeStyle = 'rgba(255,150,70,0.55)'; c.lineWidth = 4;
+    c.beginPath(); c.arc(x, y, r * 0.86, Math.PI * 0.62, Math.PI * 1.28); c.stroke();
+  }
+  // ash curtain falling from the foot of the wall
+  c.strokeStyle = 'rgba(190,178,215,0.30)'; c.lineWidth = 2;
+  for (let i = 0; i < 42; i++) {
+    const x = wallX - 150 + rnd(i + 200) * 300;
+    const y = 520 + ((rnd(i + 230) * 170 + s.t * 95) % 170);
+    c.beginPath(); c.moveTo(x, y); c.lineTo(x - 9, y + 30); c.stroke();
+  }
+  // darkening where the wall's shadow takes the lake
+  const sh = c.createLinearGradient(wallX - 260, 0, W, 0);
+  sh.addColorStop(0, 'rgba(30,24,58,0)'); sh.addColorStop(1, 'rgba(30,24,58,0.42)');
+  c.fillStyle = sh; c.fillRect(wallX - 260, 560, W - wallX + 260, 340);
+  // embers drifting out of the face, brighter as the wall nears
+  for (let i = 0; i < 36; i++) {
+    const ex = wallX - 120 - ((rnd(i + 260) * 340 + s.t * (26 + prog * 40)) % 340);
+    const ey = 120 + rnd(i + 290) * 480 + Math.sin(s.t * 1.6 + i) * 12;
+    const tw = 0.35 + 0.65 * Math.abs(Math.sin(s.t * 2.4 + i * 2.1));
+    c.fillStyle = `rgba(255,${140 + Math.floor(rnd(i) * 70)},60,${0.75 * tw})`;
+    c.beginPath(); c.arc(ex, ey, 1.8 + rnd(i + 5) * 2.4, 0, 7); c.fill();
+  }
   // falling ash streaks across the whole frame
   c.strokeStyle = 'rgba(220,210,235,0.35)'; c.lineWidth = 1.6;
   for (let i = 0; i < 60; i++) {
@@ -213,6 +396,41 @@ function drawAsh(c, s) {
     const x = qx - 130 + rnd(i + 1200) * 260;
     const y = 320 + ((rnd(i + 1250) * 300 + s.t * 420) % 300);
     c.beginPath(); c.moveTo(x, y); c.lineTo(x - 4, y + 22); c.stroke();
+  }
+}
+
+// Vent thermals made visible: shimmering cones over the lava vents,
+// rings of warm air rising and widening, sparks spiralling up inside.
+// The strongest column stands in the ash — lift and dirt, same air.
+function drawThermals(c, s) {
+  const shift = (s.f.heading - 82) * 6;
+  const vents = [[640, 548, 0.85], [760, 560, 1], [905, 542, 0.8]];
+  for (const [vx, vy, strength] of vents) {
+    const x = vx - shift * 0.5;
+    // warm shimmer cone
+    const cg = c.createLinearGradient(0, vy, 0, vy - 330);
+    cg.addColorStop(0, `rgba(255,170,80,${0.20 * strength})`);
+    cg.addColorStop(1, 'rgba(255,170,80,0)');
+    c.fillStyle = cg;
+    c.beginPath(); c.moveTo(x - 30, vy); c.lineTo(x + 30, vy);
+    c.lineTo(x + 96, vy - 330); c.lineTo(x - 96, vy - 330); c.closePath(); c.fill();
+    // rising rings, widening and fading as they climb
+    for (let i = 0; i < 6; i++) {
+      const ph = (s.t * 0.13 * strength + i / 6 + vx * 0.0007) % 1;
+      const ry = vy - 14 - ph * 306, rx = (20 + ph * 72) * strength;
+      c.strokeStyle = `rgba(255,${205 - Math.floor(ph * 40)},130,${(1 - ph) * 0.62})`;
+      c.lineWidth = 3.4 - ph * 1.6;
+      c.beginPath(); c.ellipse(x + Math.sin(s.t * 0.9 + i * 2 + ph * 5) * 9, ry, rx, rx * 0.30, 0, 0, 7); c.stroke();
+    }
+    // spiral sparks riding the column up
+    for (let j = 0; j < 16; j++) {
+      const ph = (s.t * 0.16 + j / 16 + vx * 0.001) % 1;
+      const ang = s.t * 2.6 + j * 2.4 + ph * 7;
+      const rad = (12 + ph * 58) * strength;
+      const sx = x + Math.cos(ang) * rad, sy = vy - 10 - ph * 300;
+      c.fillStyle = `rgba(255,214,140,${(1 - ph) * 0.9})`;
+      c.beginPath(); c.arc(sx, sy, 2.6 - ph * 1.2, 0, 7); c.fill();
+    }
   }
 }
 
@@ -253,11 +471,42 @@ function drawPlane(c, s) {
       c.moveTo(side * 30, -34); c.lineTo(side * 392, -66);
       c.lineTo(side * 392, -66 + 8 + ashA * 40); c.lineTo(side * 34, -20 + ashA * 30);
       c.closePath(); c.fill();
+      // ash particles caked on the wing, count and spread following
+      // the real load: speckles thickest at the leading edge, streaks
+      // dragged back toward the trailing edge by the airflow
+      const n = Math.round(ashA * 120);
+      for (let i = 0; i < n; i++) {
+        const t = rnd(i * 3 + (side > 0 ? 700 : 900));
+        const wx = side * (44 + t * 346);
+        const topY = -36 - t * 28;
+        const depth = ((1 - t) * 50 + 16) * (0.30 + ashA * 0.70);
+        const wy = topY + rnd(i * 5 + 31) * depth;
+        const r = 1.6 + rnd(i * 7 + 47) * (2.2 + ashA * 3.2);
+        c.fillStyle = `rgba(${58 + Math.floor(rnd(i) * 30)},52,${78 + Math.floor(rnd(i + 9) * 26)},${0.55 + ashA * 0.4})`;
+        c.beginPath(); c.arc(wx, wy, r, 0, 7); c.fill();
+        if (i % 3 === 0) { // airflow streak behind the clump
+          c.strokeStyle = `rgba(84,76,104,${0.35 + ashA * 0.35})`; c.lineWidth = r * 0.9;
+          c.beginPath(); c.moveTo(wx, wy);
+          c.lineTo(wx - side * (4 + ashA * 9), wy + 12 + ashA * 22); c.stroke();
+        }
+      }
     }
     // aileron line + registration
     c.strokeStyle = 'rgba(90,74,56,0.6)'; c.lineWidth = 2;
     c.beginPath(); c.moveTo(side * 150, -12); c.lineTo(side * 380, -40); c.stroke();
   };
+  // ash shedding off the trailing edges, a grey wake that thickens
+  // with the load — she carries the column with her, visibly
+  if (ashA > 0.04) {
+    const n = Math.round(ashA * 54);
+    for (let i = 0; i < n; i++) {
+      const px = (rnd(i * 11 + 1200) - 0.5) * 740;
+      const fall = (rnd(i * 13 + 1300) * 180 + s.t * (46 + ashA * 60)) % 180;
+      const py = 6 + fall;
+      c.fillStyle = `rgba(120,110,145,${(1 - fall / 180) * (0.25 + ashA * 0.5)})`;
+      c.beginPath(); c.arc(px + Math.sin(s.t * 2 + i) * 8, py, 2 + rnd(i) * 4.5, 0, 7); c.fill();
+    }
+  }
   wing(-1); wing(1);
   text(c, 'KALDERA-7', -196, -26, 25, '#7a3a20', 'center', 900);
   text(c, 'EVAC', 212, -26, 25, '#7a3a20', 'center', 900);
@@ -364,7 +613,12 @@ function drawRing(c, s) {
     c.beginPath(); c.arc(Math.cos(a) * R, Math.sin(a) * R, 7, 0, 7); c.fill();
   }
   c.restore();
-  text(c, t.label, rx, ry - R - 20, 24, GOLD, 'center', 900);
+  // label rides inside the top of the ring, clear of the HUD feedback
+  const lw = Math.min(400, t.label.length * 13.2);
+  rr(c, rx + 34 - lw / 2, ry - R + 12, lw, 36, 18);
+  c.fillStyle = 'rgba(10,16,34,0.72)'; c.fill();
+  c.strokeStyle = 'rgba(255,201,77,0.55)'; c.lineWidth = 1.5; c.stroke();
+  text(c, t.label, rx + 34, ry - R + 38, 21, GOLD, 'center', 900);
   text(c, `${Math.round(dist)} m`, rx, ry + R + 34, 21, INK, 'center', 800);
   // target box + leader line from the nose
   c.strokeStyle = 'rgba(255,201,77,0.65)'; c.lineWidth = 2; c.setLineDash([7, 7]);
@@ -445,7 +699,13 @@ function drawHUD(c, s, cockpit = false) {
   c.fillStyle = f.mult >= 2 ? ORANGE : 'rgba(10,16,34,0.78)'; c.fill();
   c.strokeStyle = GOLD; c.lineWidth = 2; c.stroke();
   text(c, `${m.name} ×${m.x}`, 800, 256, 24, f.mult >= 2 ? '#1a1206' : GOLD, 'center', 900);
-  if (f.feedbackT > 0) text(c, f.feedback, 590, 284, 25, TEAL, 'center', 900);
+  if (f.feedbackT > 0) {
+    const fw = Math.min(760, f.feedback.length * 14.8 + 44);
+    rr(c, 800 - fw / 2, 276, fw, 40, 20);
+    c.fillStyle = 'rgba(8,26,30,0.82)'; c.fill();
+    c.strokeStyle = 'rgba(46,230,200,0.6)'; c.lineWidth = 1.5; c.stroke();
+    text(c, f.feedback, 800, 304, 24, TEAL, 'center', 900);
+  }
   if (f.env?.stalled) {
     rr(c, 660, 322, 280, 50, 10); c.fillStyle = RED; c.fill();
     text(c, 'STALL — NOSE DOWN', 800, 357, 27, '#fff', 'center', 900);
@@ -461,14 +721,15 @@ function drawHUD(c, s, cockpit = false) {
   let oy = 128;
   for (const o of s.objectives) {
     text(c, o.done ? '✓' : o.active ? '▸' : '○', 36, oy, 21, o.done ? TEAL : o.active ? GOLD : DIM, 'left', 900);
-    text(c, o.label, 64, oy, 16.5, o.done ? DIM : INK, 'left', 700);
-    if (o.points) text(c, `+${o.points}`, 332, oy, 14, DIM, 'right', 700);
+    text(c, o.label, 64, oy, 15, o.done ? DIM : INK, 'left', 700);
+    if (o.points) text(c, `+${o.points}`, 332, oy, 13, DIM, 'right', 700);
     oy += 30;
   }
   text(c, `SCORE ${Math.round(f.score).toLocaleString()}   ${s.credits}cr`, 34, oy + 8, 20, GOLD, 'left', 900);
   // chart: caldera lake, columns, squall, lane, you
   panel(c, 16, 326, 330, 252);
   text(c, 'CALDERA CHART', 34, 354, 17, DIM, 'left', 900);
+  text(c, '▲ THERMAL', 332, 354, 13, GOLD, 'right', 900);
   const cx0 = 181, cy0 = 468, sc = 0.030;
   c.fillStyle = '#123a52'; c.beginPath(); c.ellipse(cx0, cy0, 148, 96, 0, 0, 7); c.fill();
   c.strokeStyle = 'rgba(140,180,230,0.4)'; c.stroke();
@@ -479,6 +740,17 @@ function drawHUD(c, s, cockpit = false) {
   }
   c.fillStyle = 'rgba(140,200,240,0.65)';
   c.beginPath(); c.arc(cx0 + ZONES.squall.x * sc, cy0 + ZONES.squall.y * sc, ZONES.squall.r * sc, 0, 7); c.fill();
+  // vent thermals: gold lift triangles, strongest inside the column
+  for (const z of ZONES.thermals) {
+    const zx = cx0 + z.x * sc, zy = cy0 + z.y * sc;
+    c.fillStyle = 'rgba(255,201,77,0.9)';
+    c.beginPath(); c.moveTo(zx, zy - 10); c.lineTo(zx - 8, zy + 7); c.lineTo(zx + 8, zy + 7); c.closePath(); c.fill();
+  }
+  // Rim Strip 14 and Emberwick, the two lit places on the chart
+  c.fillStyle = '#ffd98a';
+  c.fillRect(cx0 + ZONES.strip.x * sc - 11, cy0 + ZONES.strip.y * sc - 3, 22, 6);
+  text(c, 'STRIP 14', cx0 + ZONES.strip.x * sc, cy0 + ZONES.strip.y * sc - 9, 12, '#ffd98a', 'center', 800);
+  c.beginPath(); c.arc(cx0 - 1500 * sc, cy0 + 1300 * sc, 5, 0, 7); c.fill();
   c.fillStyle = GOLD;
   c.fillRect(cx0 + ZONES.lane.x * sc - 12, cy0 + ZONES.lane.y * sc - 3, 24, 6);
   text(c, 'LANE 4', cx0 + ZONES.lane.x * sc, cy0 + ZONES.lane.y * sc + 20, 13, GOLD, 'center', 800);
@@ -506,7 +778,7 @@ function drawHUD(c, s, cockpit = false) {
   const rows = [
     ['FLOAT L', f.damage.floatL, f.damage.floatL < 55 ? 'no water' : ''],
     ['FLOAT R', f.damage.floatR, ''], ['ENGINE L', f.damage.engineL, ''],
-    ['ENGINE R', f.damage.engineR, f.damage.engineR < 75 ? 'thrust \u2193' : ''],
+    ['ENGINE R', f.damage.engineR, f.damage.engineR < 75 ? 'weak' : ''],
     ['FLAP', f.damage.flap, f.damage.flap < 70 ? 'split' : ''],
     ['AILERON', f.damage.aileron, f.damage.aileron < 70 ? 'pull' : ''],
   ];
@@ -530,15 +802,21 @@ function drawHUD(c, s, cockpit = false) {
   text(c, `range ${Math.round(f.fuel * 2.1)} km · ${Math.round(f.fuel / 0.75)} min · wind ${sortie.wind} kt`, 1272, 426, 16, DIM, 'left', 700);
   text(c, 'ASH LOAD', 1272, 458, 17, DIM, 'left', 900);
   text(c, `${Math.round(f.ash)}%`, 1568, 462, 30, f.ash > 65 ? RED : f.ash > 38 ? ORANGE : INK, 'right', 900);
-  c.fillStyle = '#1c2745'; rr(c, 1272, 520, 296, 18, 9); c.fill();
+  c.fillStyle = '#1c2745'; rr(c, 1272, 472, 296, 18, 9); c.fill();
   const ag = c.createLinearGradient(1272, 0, 1568, 0);
   ag.addColorStop(0, TEAL); ag.addColorStop(0.55, ORANGE); ag.addColorStop(1, RED);
-  c.fillStyle = ag; rr(c, 1272, 520, Math.max(8, 296 * f.ash / 100), 18, 9); c.fill();
-  text(c, `stall ${Math.round(stall)} kt (+${Math.round(stall - 58 + f.flap * 9)} ash) · skim / squall to wash`, 1272, 566, 15.5, DIM, 'left', 700);
-  if (f.env?.inColumn) text(c, '▲ IN ASH COLUMN — LOADING', 1419, 610, 19, ORANGE, 'center', 900);
-  else if (f.env?.skimming) text(c, '▼ SKIM WASH — ASH COMING OFF', 1419, 610, 19, TEAL, 'center', 900);
-  else if (f.env?.inSquall) text(c, '▼ SQUALL WASH', 1419, 610, 19, TEAL, 'center', 900);
-  else if (f.env?.thermal > 120) text(c, `▲ VENT THERMAL +${Math.round(f.env.thermal)} FPM`, 1419, 610, 19, GOLD, 'center', 900);
+  c.fillStyle = ag; rr(c, 1272, 472, Math.max(8, 296 * f.ash / 100), 18, 9); c.fill();
+  // tick marks at the thresholds where the call changes
+  c.fillStyle = 'rgba(244,241,232,0.75)';
+  for (const th of [38, 65]) c.fillRect(1272 + 296 * th / 100 - 1, 469, 2, 24);
+  text(c, `stall ${Math.round(stall)} kt (+${Math.round(stall - 58 + f.flap * 9)} ash) · margin ${Math.round(f.speed - stall)} kt`, 1272, 518, 16, DIM, 'left', 700);
+  text(c, 'wash: skim <160 ft · squall SW', 1272, 542, 15.5, DIM, 'left', 700);
+  if (f.env?.inColumn) text(c, '▲ IN ASH COLUMN — LOADING', 1419, 574, 19, ORANGE, 'center', 900);
+  else if (f.env?.skimming) text(c, '▼ SKIM WASH — ASH COMING OFF', 1419, 574, 19, TEAL, 'center', 900);
+  else if (f.env?.inSquall) text(c, '▼ SQUALL WASH', 1419, 574, 19, TEAL, 'center', 900);
+  else if (f.env?.thermal > 120) text(c, `▲ VENT THERMAL +${Math.round(f.env.thermal)} FPM`, 1419, 574, 19, GOLD, 'center', 900);
+  else text(c, f.ash > 38 ? '▲ WINGS DIRTY — PLAN A WASH' : 'WINGS CLEAN — SHORTCUT IS OPEN', 1419, 574, 16.5,
+    f.ash > 38 ? ORANGE : TEAL, 'center', 900);
 
   if (s.decision) drawDecision(c, s);
 
@@ -715,7 +993,7 @@ function drawCockpit(c, s) {
 
 // -------------------------------------------------------------- campaign
 function drawCampaign(c, s) {
-  drawSky(c, s); drawTerrain(c, s); drawAsh(c, s);
+  drawSky(c, s); drawTerrain(c, s); drawAsh(c, s); drawThermals(c, s);
   c.fillStyle = 'rgba(8,12,28,0.72)'; c.fillRect(0, 0, W, H);
   text(c, 'KALDERA LINE', 800, 84, 64, INK, 'center', 900);
   text(c, '8 sorties · 24 stages · 4 ash fronts · 16 refits · 20 feats — evacuation flying over a caldera lake',
@@ -756,7 +1034,7 @@ function drawCampaign(c, s) {
 
 // --------------------------------------------------------------- landing
 function drawLanding(c, s) {
-  drawSky(c, s); drawTerrain(c, s); drawAsh(c, s); drawPlane(c, s);
+  drawSky(c, s); drawTerrain(c, s); drawAsh(c, s); drawThermals(c, s); drawPlane(c, s);
   c.fillStyle = 'rgba(8,12,28,0.45)'; c.fillRect(0, 0, W, H);
   const L = s.landing, f = s.f;
   panel(c, 430, 120, 740, 560);
@@ -785,7 +1063,7 @@ function drawLanding(c, s) {
 }
 
 function drawTitle(c, s) {
-  drawSky(c, s); drawTerrain(c, s); drawAsh(c, s); drawRing(c, s); drawPlane(c, s);
+  drawSky(c, s); drawTerrain(c, s); drawAsh(c, s); drawThermals(c, s); drawRing(c, s); drawPlane(c, s);
   c.fillStyle = 'rgba(8,12,28,0.30)'; c.fillRect(0, 0, W, 330);
   text(c, 'KALDERA LINE', 800, 128, 96, INK, 'center', 900);
   text(c, '8 sorties · 24 stages · 4 ash fronts · 16 refits · 20 feats', 800, 176, 30, GOLD, 'center', 900);
@@ -803,7 +1081,7 @@ export function draw(c, s) {
   if (s.screen === 'campaign') return drawCampaign(c, s);
   if (s.screen === 'landing') return drawLanding(c, s);
   if (s.screen === 'title') return drawTitle(c, s);
-  drawSky(c, s); drawTerrain(c, s); drawAsh(c, s); drawRing(c, s);
+  drawSky(c, s); drawTerrain(c, s); drawAsh(c, s); drawThermals(c, s); drawRing(c, s);
   if (s.camera === 'cockpit') drawCockpit(c, s); else drawPlane(c, s);
   drawHUD(c, s, s.camera === 'cockpit');
   if (s.paused && !s.shotMode) {
