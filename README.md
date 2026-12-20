@@ -8,8 +8,8 @@ The mountain is clearing its throat and the ash wall is walking in
 over the rim to close the fields. You fly Kaldera-7, a twin-prop
 amphibian with nine seats and a boat hull, lifting people off a
 volcanic caldera lake before the lanes go under the grey. Nobody else
-is coming. It is you, a radio operator named Maren, and whatever
-clean air you can find.
+is coming. It is you, Ilya flying Second Seven on your left wing, a
+radio operator named Maren, and whatever clean air you can find.
 
 ## The thing the whole game hangs on: ash on the wings
 
@@ -64,10 +64,31 @@ all three prices at once.
 - **Two cameras.** Chase view by default, the aeroplane big in frame.
   Key C puts you in the cockpit — lit six-pack, yoke moving with your
   inputs, ash dusting the glass, V to wipe an arc clear.
-- **16 refits, every one wired into the flight model.** Ash plow
-  leading edges, a spray wash bar, ceramic ash skin that softens the
-  stall penalty, a thermal sniffer, a ninth folding seat. Fitted
-  refits persist between sorties.
+- **Second Seven, a wingman who does real work.** Ilya flies
+  echelon on your left, in frame, ash caking her wings on the same
+  rules as yours. Hold a tidy formation and key G sends her for the
+  pod ring or the pickup while you fly the wall clock; bank hard
+  and she falls back loose, and she will tell you so on the radio
+  and refuse the job until you give her a steady aeroplane to form
+  on. The formation pill by the heading tape reads her distance,
+  her ash load, and whether she can take work.
+- **The wash rack moves.** The rain squall drifts on a wind-driven
+  path that changes every sortie, so the chart marker, the drift
+  arrow and the HUD guidance — SQUALL WASH 1.1 km SE, drifting E —
+  all track the same moving water. The weather pill prints the
+  sortie's wind and gust; the old squall spot washes nothing.
+- **Radio that reacts.** Callouts fire off the numbers, not a tape
+  loop: Maren at a minute to the wall and on bingo fuel, Tomas on
+  stall margin and a heavy ash load, Ilya when you throw her off
+  your wing or the squall drifts into reach. Every line carries the
+  figure that caused it.
+- **16 refits, drafted 1-of-3 between sorties.** The hangar does
+  not sell you the whole wall. After a landing, three refits go on
+  the bench — ash plow leading edges, a spray wash bar, ceramic ash
+  skin that softens the stall penalty — you pick one with keys
+  1/2/3, the other two go back on the shelf, and the card tells you
+  what you will hold after paying. Every refit is wired into the
+  flight model, and fitted refits persist between sorties.
 - **20 feats** checked against the flight you actually flew: wash 40
   points of ash off on the lake, land under 15 kg of fuel, bring her
   home on split flaps, hold CALDERA ×8 for ten seconds.
@@ -82,8 +103,10 @@ all three prices at once.
 
 Arrow keys or WASD roll and pitch, Shift and Control work the
 throttle, F drops the flaps (stall −9 kt), Space drops a sensor pod
-through its ring, C toggles the cockpit, V wipes the glass, 1 and 2
-answer the decision call, P pauses, M mutes. Dragging the mouse
+through its ring, G sends Second Seven for the pod or the pickup
+(she must be tight on your wing), C toggles the cockpit, V wipes
+the glass, 1 and 2 answer the decision call — and pick your refit
+in the draft between sorties — P pauses, M mutes. Dragging the mouse
 steers too. Rings, pickups and the lane are marked on the chart and
 in the sky; the checklist on the left always knows what is next.
 
@@ -97,8 +120,11 @@ node serve.ts        # http://localhost:8080
 ```
 
 Headless tests fly the same flight model the player does — ash
-accretion, skim and squall wash, thermal lift, roll pull, stall,
-damage, landing grades, and every refit changing a real number:
+accretion, skim and moving-squall wash, thermal lift, roll pull,
+stall, damage, landing grades, every refit changing a real number,
+Second Seven holding echelon, falling loose and delivering a pod,
+radio callouts firing once per threshold, and the refit draft
+dealing three unowned cards off a deterministic rotation:
 
 ```
 node test/flight.test.mjs

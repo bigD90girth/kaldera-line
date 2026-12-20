@@ -1,7 +1,7 @@
 // Headless tests: fly the same flight model the player flies.
 import assert from 'node:assert';
-import { REFITS, FEATS, SORTIES, STAGES, FRONTS, baseMods } from '../game/src/data.js';
-import { ZONES, applyEvent, canWaterLand, decisionCall, gradeLanding, newFlight, stallSpeed, stepFlight } from '../game/src/flight.js';
+import { REFITS, FEATS, SORTIES, STAGES, FRONTS, baseMods, buyRefit, draftRefits } from '../game/src/data.js';
+import { ZONES, applyEvent, bearingTo, canWaterLand, decisionCall, dispatchWingman, formationQuality, formationSlot, gradeLanding, newFlight, newWingman, radioCallout, squallAt, stallSpeed, stepFlight, stepWingman, weatherFor } from '../game/src/flight.js';
 
 const mods = baseMods();
 const so = SORTIES[4];
@@ -36,8 +36,9 @@ assert.ok(f.washed > 35, 'washed total tracked');
 
 // squall washes too, thermal lifts at low throttle
 f = newFlight(so, mods);
-Object.assign(f, { x: ZONES.squall.x, y: ZONES.squall.y, alt: 900, ash: 60 });
-for (let i = 0; i < 300; i++) stepFlight(f, so, mods, { roll: 0, pitch: 0, throttle: 0 }, 1 / 60);
+const sq0 = squallAt(so, 0);
+Object.assign(f, { x: sq0.x, y: sq0.y, alt: 900, ash: 60 });
+for (let i = 0; i < 300; i++) { const q = squallAt(so, f.time); f.x = q.x; f.y = q.y; stepFlight(f, so, mods, { roll: 0, pitch: 0, throttle: 0 }, 1 / 60); }
 assert.ok(f.ash < 30, `squall wash, got ${f.ash}`);
 f = newFlight(so, mods);
 Object.assign(f, { x: ZONES.thermals[0].x, y: ZONES.thermals[0].y, alt: 1200, throttle: 0.35, speed: 105 });
@@ -80,5 +81,90 @@ for (const r of REFITS) {
 f = newFlight(SORTIES[0], mods);
 for (let i = 0; i < 3600; i++) stepFlight(f, SORTIES[0], mods, { roll: 0.2, pitch: 0.1, throttle: 0 }, 1 / 60);
 assert.ok(f.speed > 80 && f.fuel < SORTIES[0].fuel && f.wall < SORTIES[0].wall);
+
+
+// --- R3: the squall drifts, deterministically, and guidance reads it
+const sqA = squallAt(so, 0), sqB = squallAt(so, 120);
+assert.ok(Math.hypot(sqB.x - sqA.x, sqB.y - sqA.y) > 300, 'squall must move');
+assert.deepEqual(squallAt(so, 42), squallAt(so, 42), 'squall path deterministic');
+assert.notDeepEqual(squallAt(SORTIES[0], 0), squallAt(so, 0), 'squall differs per sortie');
+const wx = weatherFor(so, 0);
+assert.ok(wx.gust > wx.wind && wx.label.includes('WX SQUALL DRIFTING'), 'weather label');
+f = newFlight(so, mods); Object.assign(f, { x: -300, y: 100 });
+const guide = bearingTo(f, sqA);
+assert.equal(guide.point, 'SE'); assert.ok(guide.dist > 900 && guide.dist < 1400, `squall guidance ${guide.dist}`);
+// wash only works at the moving position, not the old parked spot
+f = newFlight(so, mods);
+Object.assign(f, { x: ZONES.squall.x, y: ZONES.squall.y, alt: 900, ash: 60 });
+for (let i = 0; i < 120; i++) stepFlight(f, so, mods, { roll: 0, pitch: 0, throttle: 0 }, 1 / 60);
+assert.ok(f.ash > 55, `old squall spot must not wash, got ${f.ash}`);
+
+// --- R3: Second Seven holds echelon, falls loose, takes work
+f = newFlight(so, mods); Object.assign(f, { x: -300, y: 100, alt: 1520, heading: 84, bank: 10 });
+let w = newWingman(f);
+assert.equal(w.quality, 'tight');
+assert.ok(formationQuality(w, f).dist < 5, 'starts on her slot');
+for (let i = 0; i < 600; i++) stepWingman(w, f, so, 1 / 60);
+assert.equal(w.quality, 'tight', 'steady flying keeps her tight');
+// hard bank throws her loose and dispatch is refused with a reason
+f.bank = 42; f.heading = 150;
+for (let i = 0; i < 240; i++) { f.heading = (f.heading + 0.55) % 360; stepWingman(w, f, so, 1 / 60); }
+assert.equal(w.quality, 'loose', `hard bank should loosen her, dist ${w.slotDist}`);
+let res = dispatchWingman(w, f, { kind: 'pod', x: 650, y: -250 });
+assert.ok(!res.ok && res.reason.includes('loose'), 'loose dispatch refused');
+// settle down: she closes up, dispatch flies the leg and delivers
+f.bank = 8;
+for (let i = 0; i < 900 && w.quality !== 'tight'; i++) stepWingman(w, f, so, 1 / 60);
+assert.equal(w.quality, 'tight', 'she rejoins when you fly steady');
+res = dispatchWingman(w, f, { kind: 'pod', x: 650, y: -250, label: 'POD RING' });
+assert.ok(res.ok && res.eta >= 6, 'tight dispatch accepted');
+let delivered = false;
+for (let i = 0; i < 60 * 60 && !delivered; i++) {
+  stepWingman(w, f, so, 1 / 60);
+  if (w.event === 'delivered') delivered = true;
+}
+assert.ok(delivered && w.delivered === 1 && w.mode === 'returning', 'she flies it and delivers');
+assert.ok(!dispatchWingman(w, f, { kind: 'pickup', x: 0, y: 0 }).ok, 'no double dispatch');
+for (let i = 0; i < 60 * 30 && w.mode !== 'formation'; i++) stepWingman(w, f, so, 1 / 60);
+assert.equal(w.mode, 'formation', 'she comes back to the wing');
+// her ash loads in a column like yours
+w = newWingman(f); const slot = formationSlot(f);
+Object.assign(w, { x: ZONES.columns[0].x, y: ZONES.columns[0].y, ash: 10 });
+f.x = w.x - (slot.x - f.x); // keep slot near her so she stays in the column
+for (let i = 0; i < 300; i++) { w.x = ZONES.columns[0].x; w.y = ZONES.columns[0].y; stepWingman(w, f, so, 1 / 60); }
+assert.ok(w.ash > 22, `wingman ash loads, got ${w.ash}`);
+
+// --- R3: radio callouts fire off thresholds, once, with numbers
+f = newFlight(so, mods);
+Object.assign(f, { ash: 46, fuel: 118, wall: 192, speed: 124, x: -300, y: 100 });
+let fired = new Set();
+w = { quality: 'tight', mode: 'formation', ash: 31 };
+let rcall = radioCallout({ f, sortie: so, mods, wingman: w, fired });
+assert.ok(rcall && rcall.id === 'squallnear' && rcall.who.includes('Second Seven'), `squall callout ${rcall?.id}`);
+fired.add(rcall.id);
+rcall = radioCallout({ f, sortie: so, mods, wingman: w, fired });
+assert.ok(rcall && rcall.id === 'ashmid', 'next callout after firing squall');
+f.wall = 45; fired = new Set();
+rcall = radioCallout({ f, sortie: so, mods, wingman: w, fired });
+assert.equal(rcall.id, 'wall60', 'wall beats everything');
+f = newFlight(so, mods); Object.assign(f, { ash: 5, fuel: 200, wall: 290, speed: 130, x: -3000, y: 2000 });
+assert.equal(radioCallout({ f, sortie: so, mods, wingman: { quality: 'tight', mode: 'formation' }, fired: new Set() }), null,
+  'quiet sky, quiet radio');
+
+// --- R3: refit draft deals 3 unowned, deterministic, buys honestly
+const owned = new Set(['ashplow', 'washbar', 'bigfloats', 'tank', 'trimtab', 'wiper']);
+const draft = draftRefits(owned, 5);
+assert.equal(draft.length, 3);
+assert.equal(new Set(draft.map((r) => r.id)).size, 3, 'three distinct cards');
+assert.ok(draft.every((r) => !owned.has(r.id)), 'never deals a fitted refit');
+assert.deepEqual(draftRefits(owned, 5).map((r) => r.id), draft.map((r) => r.id), 'same seed, same hand');
+for (let seed = 1; seed <= 24; seed++) assert.equal(draftRefits(owned, seed).length, 3, `seed ${seed} deals 3`);
+assert.equal(draftRefits(new Set(REFITS.map((r) => r.id)), 3).length, 0, 'empty bench, empty draft');
+const m2 = baseMods(); const before = JSON.stringify(m2);
+const buy = buyRefit(owned, m2, 2140, draft[0].id);
+assert.ok(buy.ok && buy.credits === 2140 - draft[0].cost && owned.has(draft[0].id), 'draft buy lands');
+assert.notEqual(JSON.stringify(m2), before, 'bought refit changes a real number');
+assert.ok(!buyRefit(owned, m2, 9999, draft[0].id).ok, 'no buying twice');
+assert.ok(!buyRefit(owned, m2, 10, draft[1].id).ok, 'no buying on empty pockets');
 
 console.log('flight tests: all passed');

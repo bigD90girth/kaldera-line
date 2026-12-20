@@ -104,3 +104,38 @@ export const MULTIPLIERS = [
   { name: 'STEADY', x: 1 }, { name: 'TRIMMED', x: 2 },
   { name: 'ON THE LINE', x: 4 }, { name: 'CALDERA', x: 8 },
 ];
+
+// ------------------------------------------------------ refit draft
+// Between sorties the hangar does not sell you the whole wall. You
+// get three refits on the bench, you pick one, the other two go back
+// on the shelf. The rotation is deterministic — seeded by the
+// sortie you just flew — so the same campaign always deals the same
+// hand, and fitted refits never come back into the pool.
+export function draftRefits(owned, seed = 1) {
+  const pool = REFITS.filter((r) => !owned.has(r.id));
+  if (pool.length <= 3) return pool;
+  const picks = [];
+  // a stride coprime with the pool size walks the whole shelf
+  // before it repeats — stride 5 on a pool of 10 would deal the
+  // same two cards forever
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  const stride = [5, 3, 7, 4, 9].find((s) => gcd(s, pool.length) === 1) ?? 1;
+  let i = Math.abs(Math.floor(seed) * 5 + 2) % pool.length;
+  while (picks.length < 3) {
+    if (!picks.includes(pool[i])) picks.push(pool[i]);
+    i = (i + stride) % pool.length;
+  }
+  return picks;
+}
+
+// Buy one drafted refit. Pure bookkeeping in, verdict out: the
+// caller owns credits/owned/mods and only mutates on an ok.
+export function buyRefit(owned, mods, credits, id) {
+  const refit = REFITS.find((r) => r.id === id);
+  if (!refit) return { ok: false, reason: 'No such refit on the bench.' };
+  if (owned.has(id)) return { ok: false, reason: `${refit.name} is already fitted.` };
+  if (credits < refit.cost)
+    return { ok: false, reason: `${refit.name} costs ${refit.cost}cr — you hold ${credits}cr.` };
+  owned.add(id); refit.apply(mods);
+  return { ok: true, refit, credits: credits - refit.cost };
+}

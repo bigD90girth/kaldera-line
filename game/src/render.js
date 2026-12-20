@@ -10,9 +10,14 @@
 // as rising rings and spiral sparks over the lava, Emberwick village
 // and Rim Strip 14 burn their lamps on the shore, and ash speckles
 // the wings and sheds behind them in proportion to the real load.
+// Round 3 systems leap: Ilya in Second Seven flies echelon on your
+// left, in frame, ash on her own wings, dispatchable with G; the
+// rain squall drifts and the chart/HUD track the moving wash rack;
+// radio callouts fire off real thresholds; and between sorties a
+// refit draft deals three cards off the bench, pick one.
 
 import { FRONTS, MULTIPLIERS, RADIO, REFITS, FEATS, SORTIES } from './data.js';
-import { ZONES, fmtClock, stallSpeed } from './flight.js';
+import { ZONES, bearingTo, fmtClock, squallAt, stallSpeed, weatherFor } from './flight.js';
 
 export const W = 1600, H = 900;
 const INK = '#f4f1e8', DIM = '#b9c4d6', ORANGE = '#ff8a2a', RED = '#ff4b3e';
@@ -438,13 +443,15 @@ function drawThermals(c, s) {
 // Big twin-prop amphibian, chase view, banked with the flight model.
 // Ash dusting on the wings follows the real ash load; spray flies when
 // she skims. Drawn as one authored vector aeroplane, no image files.
-function drawPlane(c, s) {
+function drawPlane(c, s, o = {}) {
   const f = s.f;
-  const cx = 800, cy = 588 + Math.sin(s.t * 1.7) * 4;
-  c.save(); c.translate(cx, cy); c.scale(0.94, 0.94); c.rotate((f.bank * Math.PI) / 180 * 0.82);
-  const ashA = f.ash / 100;
+  const cx = o.x ?? 800, cy = o.y ?? (588 + Math.sin(s.t * 1.7) * 4);
+  const bank = o.bank ?? f.bank, damage = o.damage ?? f.damage;
+  c.save(); c.translate(cx, cy); c.scale(o.scale ?? 0.94, o.scale ?? 0.94);
+  c.rotate((bank * Math.PI) / 180 * 0.82);
+  const ashA = (o.ash ?? f.ash) / 100;
   // spray / wake when low over the lake
-  if (f.alt < 160) {
+  if ((o.alt ?? f.alt) < 160) {
     c.strokeStyle = 'rgba(230,255,250,0.75)'; c.lineWidth = 5;
     for (const side of [-1, 1]) {
       c.beginPath(); c.moveTo(side * 88, 118);
@@ -508,14 +515,14 @@ function drawPlane(c, s) {
     }
   }
   wing(-1); wing(1);
-  text(c, 'KALDERA-7', -196, -26, 25, '#7a3a20', 'center', 900);
-  text(c, 'EVAC', 212, -26, 25, '#7a3a20', 'center', 900);
+  text(c, o.labelL ?? 'KALDERA-7', -196, -26, 25, '#7a3a20', 'center', 900);
+  text(c, o.labelR ?? 'EVAC', 212, -26, 25, '#7a3a20', 'center', 900);
   // tailplane + fin
   c.fillStyle = '#e8dcc2'; c.strokeStyle = '#5a4a38'; c.lineWidth = 3;
   c.beginPath(); c.moveTo(-150, 96); c.lineTo(150, 96); c.lineTo(128, 122); c.lineTo(-128, 122); c.closePath(); c.fill(); c.stroke();
   c.fillStyle = ORANGE;
   c.beginPath(); c.moveTo(-16, 108); c.lineTo(0, 18); c.lineTo(20, 108); c.closePath(); c.fill(); c.stroke();
-  text(c, '7', 2, 96, 30, '#fff', 'center', 900);
+  text(c, o.tail ?? '7', 2, 96, 30, '#fff', 'center', 900);
   // fuselage: boat hull, cream over teal, portholes lit
   const fg = c.createLinearGradient(-60, 0, 60, 0);
   fg.addColorStop(0, '#b8a888'); fg.addColorStop(0.5, '#f6ecd8'); fg.addColorStop(1, '#b8a888');
@@ -567,7 +574,7 @@ function drawPlane(c, s) {
   // floats on struts, damage shows as a list + patch
   for (const side of [-1, 1]) {
     const fx = side * 96, fy = 118;
-    const dmg = side < 0 ? f.damage.floatL : f.damage.floatR;
+    const dmg = side < 0 ? damage.floatL : damage.floatR;
     c.strokeStyle = '#4a4038'; c.lineWidth = 6;
     c.beginPath(); c.moveTo(side * 40, 66); c.lineTo(fx, fy - 12); c.stroke();
     c.beginPath(); c.moveTo(side * 120, 6); c.lineTo(fx, fy - 12); c.stroke();
@@ -589,6 +596,41 @@ function drawPlane(c, s) {
   c.fillStyle = blink ? '#2ee66a' : '#14663a';
   c.beginPath(); c.arc(402, -44, 7, 0, 7); c.fill();
   c.restore();
+}
+
+// Second Seven in frame: her world offset from you, projected into
+// the chase view — left echelon, a touch ahead and above, smaller
+// with distance. When dispatched she flies off toward the work and
+// shrinks toward the ring; the label rides with her either way.
+function drawWingman(c, s) {
+  const w = s.wingman, f = s.f;
+  if (!w || !f) return;
+  const rad = (f.heading * Math.PI) / 180;
+  const dx = w.x - f.x, dy = w.y - f.y;
+  const fwdC = dx * Math.sin(rad) - dy * Math.cos(rad);
+  const rightC = dx * Math.cos(rad) + dy * Math.sin(rad);
+  const dist = Math.max(180, Math.hypot(dx, dy));
+  const x = 800 + rightC * 0.38;
+  const y = 468 - fwdC * 0.20 - (w.alt - f.alt) * 0.30 + Math.sin(s.t * 1.9 + 2) * 3;
+  if (x < 120 || x > W - 120 || y < 90 || y > 760) return;
+  const scale = Math.max(0.14, Math.min(0.32, 160 / dist));
+  drawPlane(c, s, { x, y, scale, bank: w.bank, ash: w.ash, alt: w.alt,
+    damage: { floatL: 100, floatR: 100 }, labelL: 'SECOND-7', labelR: 'ILYA', tail: '7B' });
+  const tag = w.mode === 'dispatched' ? 'SECOND SEVEN — AWAY'
+    : w.mode === 'returning' ? 'SECOND SEVEN — RETURNING'
+    : 'ILYA · SECOND SEVEN';
+  s._wingTag = { x, y: y + 56, tag,
+    tight: w.quality === 'tight' && w.mode === 'formation' };
+}
+function drawWingmanTag(c, s) {
+  const t = s._wingTag;
+  if (!t) return;
+  const tw = t.tag.length * 11.4 + 36;
+  rr(c, t.x - tw / 2, t.y, tw, 34, 17);
+  c.fillStyle = 'rgba(8,26,30,0.88)'; c.fill();
+  c.strokeStyle = t.tight ? 'rgba(46,230,200,0.75)' : 'rgba(255,138,42,0.85)';
+  c.lineWidth = 2; c.stroke();
+  text(c, t.tag, t.x, t.y + 24, 19, t.tight ? TEAL : ORANGE, 'center', 900);
 }
 
 // Target ring ahead of the nose, projected from heading/altitude error.
@@ -694,6 +736,24 @@ function drawHUD(c, s, cockpit = false) {
   c.fillStyle = ORANGE;
   c.beginPath(); c.moveTo(800, 140); c.lineTo(790, 156); c.lineTo(810, 156); c.closePath(); c.fill();
   text(c, `HDG ${String(Math.round(f.heading)).padStart(3, '0')}°`, 800, 216, 22, INK, 'center', 900);
+  // formation + weather pills flanking the heading tape
+  const w = s.wingman;
+  if (w) {
+    panel(c, 346, 140, 206, 54);
+    const tight = w.quality === 'tight' && w.mode === 'formation';
+    text(c, w.mode === 'dispatched' ? 'SECOND SEVEN AWAY'
+      : w.mode === 'returning' ? 'SECOND SEVEN RTN'
+      : `SECOND SEVEN · ${w.quality.toUpperCase()}`, 449, 164, 16,
+      tight ? TEAL : ORANGE, 'center', 900);
+    text(c, w.mode === 'formation'
+      ? `${w.slotDist} m · ash ${Math.round(w.ash)}% · G send her`
+      : `ash ${Math.round(w.ash)}% · ${w.cargo === 'pod' ? 'pod ring' : 'pickup'}`,
+      449, 186, 13.5, DIM, 'center', 800);
+  }
+  const wx = weatherFor(sortie, f.time);
+  panel(c, 1046, 140, 202, 54);
+  text(c, `WX SQUALL DRIFT ${wx.drift}`, 1147, 164, 16, '#aee6ff', 'center', 900);
+  text(c, `wind ${wx.wind} kt gust ${wx.gust}`, 1147, 186, 14.5, DIM, 'center', 800);
   const m = MULTIPLIERS[f.mult];
   rr(c, 690, 226, 220, 42, 21);
   c.fillStyle = f.mult >= 2 ? ORANGE : 'rgba(10,16,34,0.78)'; c.fill();
@@ -738,8 +798,21 @@ function drawHUD(c, s, cockpit = false) {
     c.fillStyle = 'rgba(120,100,170,0.75)';
     c.beginPath(); c.arc(cx0 + z.x * sc, cy0 + z.y * sc, z.r * sc, 0, 7); c.fill();
   }
+  const sqNow = squallAt(sortie, f.time);
   c.fillStyle = 'rgba(140,200,240,0.65)';
-  c.beginPath(); c.arc(cx0 + ZONES.squall.x * sc, cy0 + ZONES.squall.y * sc, ZONES.squall.r * sc, 0, 7); c.fill();
+  c.beginPath(); c.arc(cx0 + sqNow.x * sc, cy0 + sqNow.y * sc, sqNow.r * sc, 0, 7); c.fill();
+  c.strokeStyle = 'rgba(190,230,255,0.9)'; c.lineWidth = 2.5;
+  c.beginPath();
+  c.moveTo(cx0 + sqNow.x * sc, cy0 + sqNow.y * sc);
+  const sqNext = squallAt(sortie, f.time + 60);
+  c.lineTo(cx0 + sqNext.x * sc, cy0 + sqNext.y * sc); c.stroke();
+  if (s.wingman) { // Second Seven on the chart, teal diamond
+    const wxp = cx0 + s.wingman.x * sc, wyp = cy0 + s.wingman.y * sc;
+    c.fillStyle = TEAL;
+    c.beginPath(); c.moveTo(wxp, wyp - 9); c.lineTo(wxp + 7, wyp);
+    c.lineTo(wxp, wyp + 9); c.lineTo(wxp - 7, wyp); c.closePath(); c.fill();
+    text(c, '7B', wxp + 12, wyp + 5, 13, TEAL, 'left', 900);
+  }
   // vent thermals: gold lift triangles, strongest inside the column
   for (const z of ZONES.thermals) {
     const zx = cx0 + z.x * sc, zy = cy0 + z.y * sc;
@@ -764,10 +837,11 @@ function drawHUD(c, s, cockpit = false) {
   c.beginPath(); c.moveTo(0, -13); c.lineTo(8, 10); c.lineTo(0, 4); c.lineTo(-8, 10); c.closePath(); c.fill();
   c.restore();
   text(c, 'ASH', cx0 + 500 * sc, cy0 - 300 * sc + 4, 13, '#d8ccff', 'center', 900);
-  text(c, 'SQUALL', cx0 + ZONES.squall.x * sc, cy0 + ZONES.squall.y * sc + 4, 13, '#dff2ff', 'center', 900);
+  text(c, 'SQUALL →', cx0 + sqNow.x * sc, cy0 + sqNow.y * sc + 4, 13, '#dff2ff', 'center', 900);
   // radio
   panel(c, 16, 590, 330, 104);
-  const [who, line] = RADIO[s.radioIdx % RADIO.length];
+  const [who, line] = s.radio ? [s.radio.who, s.radio.line]
+    : RADIO[s.radioIdx % RADIO.length];
   text(c, who, 34, 620, 17, TEAL, 'left', 900);
   wrap(c, `“${line}”`, 34, 646, 296, 17, INK, 22);
 
@@ -810,7 +884,9 @@ function drawHUD(c, s, cockpit = false) {
   c.fillStyle = 'rgba(244,241,232,0.75)';
   for (const th of [38, 65]) c.fillRect(1272 + 296 * th / 100 - 1, 469, 2, 24);
   text(c, `stall ${Math.round(stall)} kt (+${Math.round(stall - 58 + f.flap * 9)} ash) · margin ${Math.round(f.speed - stall)} kt`, 1272, 518, 16, DIM, 'left', 700);
-  text(c, 'wash: skim <160 ft · squall SW', 1272, 542, 15.5, DIM, 'left', 700);
+  const sqB = bearingTo(f, squallAt(sortie, f.time));
+  text(c, `SQUALL WASH ${(sqB.dist / 1000).toFixed(1)} km ${sqB.point} · drifting ${wx.drift}`,
+    1272, 542, 14, '#aee6ff', 'left', 800);
   if (f.env?.inColumn) text(c, '▲ IN ASH COLUMN — LOADING', 1419, 574, 19, ORANGE, 'center', 900);
   else if (f.env?.skimming) text(c, '▼ SKIM WASH — ASH COMING OFF', 1419, 574, 19, TEAL, 'center', 900);
   else if (f.env?.inSquall) text(c, '▼ SQUALL WASH', 1419, 574, 19, TEAL, 'center', 900);
@@ -848,8 +924,8 @@ function drawHUD(c, s, cockpit = false) {
   c.fillStyle = '#1c2745'; rr(c, 1262, 726, 18, 118, 9); c.fill();
   c.fillStyle = ORANGE; rr(c, 1256, 726 + (1 - f.throttle) * 100, 30, 18, 6); c.fill();
   text(c, 'THR', 1271, 866, 14, DIM, 'center', 900);
-  text(c, '←→ roll · ↑↓ pitch · Shift/Ctrl throttle · F flaps · Space pod · C cockpit · V wipe glass · 1/2 call · P pause · M mute',
-    800, 876, 16, DIM, 'center', 700);
+  text(c, '←→ roll · ↑↓ pitch · Shift/Ctrl thr · F flaps · Space pod · G Second Seven · C cockpit · V wipe · 1/2 call · P pause · M mute',
+    800, 876, 15.5, DIM, 'center', 700);
   if (s.messageT > 0) {
     rr(c, 380, 624, 840, 68, 12); c.fillStyle = 'rgba(60,18,10,0.90)'; c.fill();
     c.strokeStyle = ORANGE; c.lineWidth = 2; c.stroke();
@@ -1016,7 +1092,7 @@ function drawCampaign(c, s) {
   });
   // refits + feats strips: the counts, named
   panel(c, 70, 682, 720, 172);
-  text(c, 'REFITS — fitted in gold · R buys the next', 92, 712, 18, GOLD, 'left', 900);
+  text(c, 'REFITS — fitted in gold · R opens the draft, pick 1 of 3', 92, 712, 18, GOLD, 'left', 900);
   REFITS.forEach((r, i) => {
     const x = 92 + Math.floor(i / 8) * 362, y = 736 + (i % 8) * 14.5;
     text(c, `${s.owned.has(r.id) ? '▣' : '▢'} ${r.name} ${r.cost}cr`, x, y, 13,
@@ -1062,8 +1138,40 @@ function drawLanding(c, s) {
   text(c, 'Enter — campaign map · R — refit draft · Space — fly it again', 800, 726, 22, INK, 'center', 800);
 }
 
+// Refit draft over the campaign map: the sortie cards and counts
+// stay on screen, three bench cards deal across the lower half.
+function drawDraft(c, s) {
+  drawCampaign(c, s);
+  c.fillStyle = 'rgba(6,9,22,0.62)'; c.fillRect(0, 428, W, H - 428);
+  c.fillStyle = 'rgba(6,9,22,0.92)'; c.fillRect(0, 852, W, 48);
+  panel(c, 110, 442, 1380, 404);
+  c.strokeStyle = GOLD; c.lineWidth = 3; rr(c, 110, 442, 1380, 404, 12); c.stroke();
+  text(c, 'REFIT DRAFT — PICK 1 OF 3', 800, 492, 34, GOLD, 'center', 900);
+  text(c, `the other two go back on the shelf · you hold ${s.credits}cr · refits fitted ${s.owned.size}/16 · feats ${s.feats.size}/20`,
+    800, 522, 19, DIM, 'center', 800);
+  (s.draft || []).forEach((r, i) => {
+    const x = 150 + i * 452, y = 500 + 40; // cards 500..762 click zone in main
+    const afford = s.credits >= r.cost;
+    panel(c, x, y, 420, 222);
+    c.strokeStyle = afford ? TEAL : 'rgba(255,75,62,0.7)'; c.lineWidth = 2.5;
+    rr(c, x, y, 420, 222, 12); c.stroke();
+    rr(c, x + 18, y + 18, 46, 46, 10);
+    c.fillStyle = afford ? TEAL : RED; c.fill();
+    text(c, String(i + 1), x + 41, y + 53, 30, '#08141a', 'center', 900);
+    text(c, `${r.cost}cr`, x + 402, y + 52, 30, afford ? GOLD : RED, 'right', 900);
+    wrap(c, r.name, x + 20, y + 102, 380, 25, INK, 30);
+    wrap(c, r.desc, x + 20, y + 168, 380, 20, DIM, 26);
+    c.fillStyle = '#1c2745'; rr(c, x + 20, y + 182, 380, 12, 6); c.fill();
+    c.fillStyle = afford ? GOLD : RED;
+    rr(c, x + 20, y + 182, Math.max(8, 380 * Math.min(1, r.cost / Math.max(1, s.credits))), 12, 6); c.fill();
+    text(c, afford ? `key ${i + 1} — fit it · ${s.credits - r.cost}cr left after` : 'not enough credits — fly, earn, come back',
+      x + 20, y + 214, 15.5, afford ? TEAL : RED, 'left', 800);
+  });
+  text(c, '1 / 2 / 3 or click to fit · Esc — skip the draft, keep your credits', 800, 820, 20, INK, 'center', 800);
+}
+
 function drawTitle(c, s) {
-  drawSky(c, s); drawTerrain(c, s); drawAsh(c, s); drawThermals(c, s); drawRing(c, s); drawPlane(c, s);
+  drawSky(c, s); drawTerrain(c, s); drawAsh(c, s); drawThermals(c, s); drawRing(c, s); drawWingman(c, s); drawPlane(c, s);
   c.fillStyle = 'rgba(8,12,28,0.30)'; c.fillRect(0, 0, W, 330);
   text(c, 'KALDERA LINE', 800, 128, 96, INK, 'center', 900);
   text(c, '8 sorties · 24 stages · 4 ash fronts · 16 refits · 20 feats', 800, 176, 30, GOLD, 'center', 900);
@@ -1078,11 +1186,14 @@ function drawTitle(c, s) {
 
 export function draw(c, s) {
   c.clearRect(0, 0, W, H);
+  if (s.screen === 'draft') return drawDraft(c, s);
   if (s.screen === 'campaign') return drawCampaign(c, s);
   if (s.screen === 'landing') return drawLanding(c, s);
   if (s.screen === 'title') return drawTitle(c, s);
   drawSky(c, s); drawTerrain(c, s); drawAsh(c, s); drawThermals(c, s); drawRing(c, s);
+  drawWingman(c, s);
   if (s.camera === 'cockpit') drawCockpit(c, s); else drawPlane(c, s);
+  drawWingmanTag(c, s);
   drawHUD(c, s, s.camera === 'cockpit');
   if (s.paused && !s.shotMode) {
     c.fillStyle = 'rgba(8,12,28,0.55)'; c.fillRect(0, 0, W, H);

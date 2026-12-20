@@ -7,8 +7,8 @@
 // thread the rain squall to wash clean. Vent thermals lift you free —
 // the strongest lift lives inside the dirtiest air.
 
-import { FEATS, REFITS, SORTIES, baseMods } from './data.js';
-import { ZONES, applyEvent, canWaterLand, decisionCall, gradeLanding, newFlight, stallSpeed, stepFlight } from './flight.js';
+import { FEATS, REFITS, SORTIES, baseMods, buyRefit, draftRefits } from './data.js';
+import { ZONES, applyEvent, canWaterLand, decisionCall, dispatchWingman, gradeLanding, newFlight, newWingman, radioCallout, stallSpeed, stepFlight, stepWingman } from './flight.js';
 import { draw } from './render.js';
 import { initAudio, isMuted, setMuted, sfx, updateAudio } from './audio.js';
 
@@ -25,6 +25,7 @@ const state = {
   unlocked: save.unlocked ?? 1, souls: save.souls ?? 0,
   objectives: [], target: null, targets: [], decision: null,
   radioIdx: 0, message: '', messageT: 0, landing: null, pay: 0,
+  wingman: null, radio: null, radioFired: new Set(), radioCooldown: 0, draft: null,
   eventFired: false, decisionFired: false, callBonus: 0, pressOnTarget: false,
 };
 for (const r of REFITS) if (state.owned.has(r.id)) r.apply(state.mods);
@@ -67,6 +68,10 @@ function startSortie(so) {
   state.decision = null; state.eventFired = false; state.decisionFired = false;
   state.callBonus = 0; state.pressOnTarget = false; state.landing = null;
   state.radioIdx = so.id - 1; state.camera = 'chase'; state.paused = false;
+  state.wingman = newWingman(state.f);
+  state.radioFired = new Set(); state.radioCooldown = 0;
+  state.radio = { who: 'Ilya · Second Seven',
+    line: 'On your left, Seven, echelon tight. Send me for a pod or a pickup with G — or keep me close and fly smooth.' };
   state.objectives = [
     { label: 'Thread the departure ring', done: false, active: true, points: 600 },
     ...(so.pods ? [{ label: `Drop ${so.pods} sensor pods (Space)`, done: false, points: 900 * so.pods }] : []),
@@ -117,6 +122,62 @@ function answerCall(key) {
     }
   }
   state.decision = null;
+}
+
+// Key G: hand the current pod/pickup to Second Seven. She flies it
+// while you fly the wall clock; the credit lands when she does.
+function dispatch() {
+  const w = state.wingman, f = state.f;
+  if (!w || state.screen !== 'fly') return;
+  const res = dispatchWingman(w, f, state.target);
+  if (!res.ok) {
+    state.radio = { who: 'Ilya · Second Seven', line: res.reason };
+    feedback('SECOND SEVEN CANNOT TAKE IT'); sfx.click(); return;
+  }
+  state.radio = { who: 'Ilya · Second Seven',
+    line: res.kind === 'pod'
+      ? `Taking the pod ring, Seven. Back on your wing in about ${res.eta} seconds — keep her steady for me.`
+      : `Going down for the pickup, Seven. ${res.eta} seconds. Do not go and land without me.` };
+  feedback(`SECOND SEVEN AWAY — ${res.kind === 'pod' ? 'POD RING' : 'PICKUP'} · ETA ${res.eta}s`);
+  sfx.call();
+}
+
+function wingmanDelivered() {
+  const f = state.f, so = state.sortie, w = state.wingman;
+  if (w.cargo === 'pod' && state.target?.kind === 'pod') {
+    f.podsHit++;
+    const pts = Math.round(700 * state.mods.podScore * (1 + f.mult));
+    f.score += pts;
+    feedback(`SECOND SEVEN — POD THROUGH THE RING +${pts}`);
+    state.radio = { who: 'Ilya · Second Seven', line: 'Pod is in the ring and talking. Coming back to your left.' };
+    if (f.podsHit >= so.pods) { completeObjective('sensor pods'); awardFeat('podace'); }
+    advanceTarget();
+  } else if (w.cargo === 'pickup' && state.target?.kind === 'pickup') {
+    f.evacuees = so.evac;
+    const pts = Math.round(650 * (1 + f.mult));
+    f.score += pts;
+    feedback(`SECOND SEVEN — ${so.evac} SOULS ABOARD HER +${pts}`);
+    state.radio = { who: 'Ilya · Second Seven', line: `Got them, Seven — ${so.evac} souls and one very relieved dog. Forming up.` };
+    completeObjective('souls at'); advanceTarget();
+  }
+  sfx.ring();
+}
+
+// Between sorties: three refits on the bench, pick one (keys 1/2/3
+// or click), the other two go back on the shelf. Esc skips.
+function openDraft() {
+  state.draft = draftRefits(state.owned, state.sortie.id + Object.keys(state.stars).length);
+  if (!state.draft.length) { say('ALL 16 REFITS FITTED — nothing left on the bench', 4); state.screen = 'campaign'; return; }
+  state.screen = 'draft';
+}
+function chooseDraft(i) {
+  const refit = state.draft?.[i];
+  if (!refit) return;
+  const res = buyRefit(state.owned, state.mods, state.credits, refit.id);
+  if (!res.ok) { say(res.reason, 4); sfx.click(); return; }
+  state.credits = res.credits;
+  say(`FITTED: ${refit.name} — ${refit.desc}`, 5); sfx.feat(); persist();
+  state.draft = null; state.screen = 'campaign';
 }
 
 function dropPod() {
@@ -187,19 +248,21 @@ addEventListener('keydown', (e) => {
   if (k === 'p') state.paused = !state.paused;
   if (k === 'm') { setMuted(!isMuted()); say(isMuted() ? 'SOUND OFF' : 'SOUND ON', 2); }
   if ((k === '1' || k === '2') && state.decision) answerCall(k);
+  if (k === 'g' && state.screen === 'fly') dispatch();
+  if (state.screen === 'draft' && ['1', '2', '3'].includes(k)) chooseDraft(Number(k) - 1);
   if (k === ' ' && state.screen === 'fly') dropPod();
   if (k === 'enter') {
     if (state.screen === 'title' || state.screen === 'campaign') startSortie(state.sortie);
     else if (state.screen === 'landing') state.screen = 'campaign';
   }
   if (k === ' ' && state.screen === 'landing') startSortie(state.sortie);
-  if (k === 'escape') state.screen = state.screen === 'fly' ? 'campaign' : 'title';
+  if (k === 'escape') state.screen = state.screen === 'draft' ? 'campaign' : state.screen === 'fly' ? 'campaign' : 'title';
   if (state.screen === 'campaign') {
     if (k === 'arrowright') state.sortie = SORTIES[Math.min(7, state.sortie.id)];
     if (k === 'arrowleft') state.sortie = SORTIES[Math.max(0, state.sortie.id - 2)];
-    if (k === 'r') buyNextRefit();
+    if (k === 'r') openDraft();
   }
-  if (k === 'r' && state.screen === 'landing') { state.screen = 'campaign'; buyNextRefit(); }
+  if (k === 'r' && state.screen === 'landing') openDraft();
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 canvas.addEventListener('pointerdown', (e) => {
@@ -216,6 +279,13 @@ canvas.addEventListener('pointerdown', (e) => {
     });
     return;
   }
+  if (state.screen === 'draft') {
+    for (let i = 0; i < (state.draft?.length || 0); i++) {
+      const cx = 150 + i * 452;
+      if (x > cx && x < cx + 420 && y > 540 && y < 762) { chooseDraft(i); return; }
+    }
+    return;
+  }
   if (state.decision && x > 846 && x < 1146 && y > 300 && y < 496) {
     answerCall(y < 440 ? '1' : '2'); return;
   }
@@ -227,14 +297,6 @@ canvas.addEventListener('pointermove', (e) => {
   mouseSteer = { x: (e.clientX - r.left) * 1600 / r.width, y: (e.clientY - r.top) * 900 / r.height };
 });
 addEventListener('pointerup', () => { mouseSteer = null; });
-
-function buyNextRefit() {
-  const next = REFITS.find((r) => !state.owned.has(r.id));
-  if (!next) { say('ALL 16 REFITS FITTED', 3); return; }
-  if (state.credits < next.cost) { say(`${next.name} costs ${next.cost}cr — you hold ${state.credits}cr`, 4); return; }
-  state.credits -= next.cost; state.owned.add(next.id); next.apply(state.mods);
-  say(`FITTED: ${next.name} — ${next.desc}`, 5); sfx.feat(); persist();
-}
 
 function readInput() {
   const input = { roll: 0, pitch: 0, throttle: 0 };
@@ -261,6 +323,20 @@ function tick(now) {
     const f = state.f, so = state.sortie;
     const prevAsh = f.ash, prevWashed = f.washed;
     stepFlight(f, so, state.mods, readInput(), dt);
+    if (state.wingman) {
+      stepWingman(state.wingman, f, so, dt);
+      if (state.wingman.event === 'delivered') wingmanDelivered();
+      else if (state.wingman.event === 'rejoined') {
+        state.radio = { who: 'Ilya · Second Seven', line: 'Back on your left, Seven. Tight again — send me or keep me.' };
+        feedback('SECOND SEVEN REJOINED — FORMATION TIGHT');
+      }
+    }
+    state.radioCooldown -= dt;
+    if (state.radioCooldown <= 0) {
+      const call = radioCallout({ f, sortie: so, mods: state.mods, wingman: state.wingman, fired: state.radioFired });
+      if (call) { state.radioFired.add(call.id); state.radio = call; state.radioCooldown = 9; sfx.click(); }
+      else state.radioCooldown = 0.6;
+    }
     if (f.feedbackT > 0) f.feedbackT -= dt;
     if (f.mult === 3) { mult8Time += dt; if (mult8Time > 10) awardFeat('caldera8'); }
     else mult8Time = 0;
@@ -331,6 +407,10 @@ if (shot) {
   f.damage.floatL = 38; f.damage.engineR = 74;
   f.feedback = 'COORDINATED TURN · 21° BANK  +616'; f.feedbackT = 99;
   state.stage = 2; state.radioIdx = 0;
+  state.wingman = newWingman(f);
+  state.wingman.ash = 31; state.wingman.slotDist = 84; state.wingman.quality = 'tight';
+  state.radio = { who: 'Ilya · Second Seven',
+    line: 'Tight on your left, Seven. Squall is drifting east — the wash rack moves now, mind. G sends me for that pod.' };
   state.objectives = [
     { label: 'Thread the departure ring', done: true, points: 600 },
     { label: 'Drop 3 sensor pods (Space)', done: false, active: true, points: 2700 },
@@ -345,7 +425,11 @@ if (shot) {
   ['ashplow', 'washbar', 'bigfloats', 'tank', 'trimtab', 'wiper'].forEach((id) => state.owned.add(id));
   ['cleanwings', 'skimwash', 'ringstreak', 'greased', 'callmade', 'squallbath'].forEach((id) => state.feats.add(id));
   if (shot === 'cockpit') { state.camera = 'cockpit'; state.decision = null; }
-  if (shot === 'campaign') { state.screen = 'campaign'; state.decision = null; }
+  if (shot === 'campaign') {
+    state.decision = null;
+    state.draft = draftRefits(state.owned, 5);
+    state.screen = 'draft';
+  }
   if (shot === 'landing') {
     state.decision = null; f.ash = 63; f.fuel = 31; f.speed = 86; f.vspeed = -140;
     f.evacuees = 7; f.podsHit = 3; f.wall = 74; f.score = 31200; state.callBonus = 300;
@@ -359,6 +443,7 @@ if (shot) {
   state.f = newFlight(state.sortie, state.mods);
   Object.assign(state.f, { ash: 34, bank: 18, speed: 122, alt: 1500, wall: 252 });
   state.target = { kind: 'ring', x: 700, y: 100, alt: 1550, label: 'DEPARTURE RING', points: 600 };
+  state.wingman = newWingman(state.f); state.wingman.ash = 22;
   requestAnimationFrame(tick);
 }
 if (shot) { state.paused = true; state.shotMode = true; state.messageT = 0; const drawOnly = () => { draw(ctx, state); requestAnimationFrame(drawOnly); }; requestAnimationFrame(drawOnly); }

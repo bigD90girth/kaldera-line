@@ -51,6 +51,41 @@ export const ZONES = {
   strip: { x: 2900, y: -1900, heading: 140, name: 'RIM STRIP 14' },
 };
 
+// The rain squall is not parked any more. It drifts on a wind-driven
+// path that depends on the sortie, so the wash rack moves and the
+// chart marker, the HUD guidance and the wash itself all read the
+// same moving position. Deterministic: same sortie, same clock,
+// same squall — the tests can chase it.
+export function squallAt(sortie, time) {
+  const id = sortie?.id ?? 1;
+  return {
+    x: 250 + 1000 * Math.sin(time * 0.012 + id * 1.35),
+    y: 800 + 650 * Math.cos(time * 0.010 + id * 0.9),
+    r: ZONES.squall.r, name: 'RAIN SQUALL',
+  };
+}
+
+// Per-sortie weather, printed in the HUD. Gusts and the squall's
+// drift direction come from the sortie's own wind and front.
+export function weatherFor(sortie, time = 0) {
+  const a = squallAt(sortie, time), b = squallAt(sortie, time + 30);
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const drift = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'E' : 'W') : (dy < 0 ? 'N' : 'S');
+  const gust = sortie.wind + 5 + sortie.front * 2;
+  return { wind: sortie.wind, gust, drift,
+    label: `WX SQUALL DRIFTING ${drift} · WIND ${sortie.wind} KT GUST ${gust}` };
+}
+
+// Compass bearing + distance from the aeroplane to a world point,
+// for guidance lines like "SQUALL WASH 1.1 km NE".
+export function bearingTo(f, p) {
+  const dx = p.x - f.x, dy = p.y - f.y;
+  const deg = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
+  const pts = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  return { deg: Math.round(deg), point: pts[Math.round(deg / 45) % 8],
+    dist: Math.hypot(dx, dy) };
+}
+
 export function inZone(x, y, z) {
   const dx = x - z.x, dy = y - z.y;
   return dx * dx + dy * dy < z.r * z.r;
@@ -69,7 +104,8 @@ export function stepFlight(f, sortie, mods, input, dt) {
   const inColumn = ZONES.columns.some((z) => inZone(f.x, f.y, z));
   const thermal = ZONES.thermals.reduce((best, z) =>
     Math.max(best, zoneStrength(f.x, f.y, z) * z.lift), 0) * mods.thermal;
-  const inSquall = inZone(f.x, f.y, ZONES.squall);
+  const squall = squallAt(sortie, f.time);
+  const inSquall = inZone(f.x, f.y, squall);
   const skimming = f.alt < 90 && f.speed > 72;
 
   // --- ash accretion and wash-off, the whole game in four lines
@@ -131,7 +167,7 @@ export function stepFlight(f, sortie, mods, input, dt) {
   else { f.cleanTime = 0; f.streakTime = Math.max(0, f.streakTime - dt * 2 * mods.streakDecay); }
   f.mult = f.streakTime > 42 ? 3 : f.streakTime > 24 ? 2 : f.streakTime > 9 ? 1 : 0;
 
-  f.env = { inColumn, inSquall, skimming, thermal, stall, stalled };
+  f.env = { inColumn, inSquall, skimming, thermal, stall, stalled, squall };
   return f;
 }
 
@@ -205,4 +241,138 @@ export function applyEvent(f, event) {
   if (event === 'aileron') { f.damage.aileron = 52; return 'L AILERON CABLE FRAYED — CONSTANT ROLL PULL'; }
   if (event === 'float') { f.damage.floatR = 44; return 'FLOAT STRUT CRACKED — RIGHT FLOAT 44%'; }
   return '';
+}
+
+// ------------------------------------------------------------- wingman
+// Second Seven: Ilya's amphibian, flying echelon on your left. She
+// is not scenery. Hold a tidy formation and she is close enough to
+// take work off you — key G sends her for the pod ring or the pickup
+// while you keep the wall clock. Bank hard and she falls back loose,
+// and dispatch stays refused until you give her a steady aeroplane
+// to form on again. Her wings load with ash on the same rules yours
+// do; a dirty Second Seven is a slow Second Seven.
+export function formationSlot(f) {
+  const rad = (f.heading * Math.PI) / 180;
+  const fwd = { x: Math.sin(rad), y: -Math.cos(rad) };
+  const right = { x: Math.cos(rad), y: Math.sin(rad) };
+  // left echelon, a touch ahead and above, where you can see her
+  return {
+    x: f.x + fwd.x * 190 - right.x * 470,
+    y: f.y + fwd.y * 190 - right.y * 470,
+    alt: f.alt + 140,
+  };
+}
+
+export function newWingman(f) {
+  const slot = formationSlot(f);
+  return {
+    name: 'Ilya · Second Seven',
+    x: slot.x, y: slot.y, alt: slot.alt,
+    heading: f.heading, bank: f.bank, speed: f.speed,
+    ash: 18, mode: 'formation', // formation | dispatched | returning
+    quality: 'tight', slotDist: 0, timer: 0, cargo: null,
+    delivered: 0, event: null, targetLabel: '',
+  };
+}
+
+export function formationQuality(w, f) {
+  const slot = formationSlot(f);
+  const d = Math.hypot(w.x - slot.x, w.y - slot.y, (w.alt - slot.alt) * 0.3);
+  return { dist: Math.round(d), quality: d < 210 ? 'tight' : 'loose' };
+}
+
+export function stepWingman(w, f, sortie, dt) {
+  w.event = null;
+  // her ash obeys the same sky: columns load her, the squall washes her
+  if (ZONES.columns.some((z) => inZone(w.x, w.y, z)))
+    w.ash = Math.min(100, w.ash + sortie.ash * 2.4 * dt);
+  if (inZone(w.x, w.y, squallAt(sortie, f.time)))
+    w.ash = Math.max(0, w.ash - 8 * dt);
+
+  if (w.mode === 'dispatched') {
+    w.timer -= dt;
+    // she actually flies the leg: toward the ring or the pier
+    const dx = w.tx - w.x, dy = w.ty - w.y, d = Math.hypot(dx, dy) || 1;
+    const step = Math.min(d, 95 * dt);
+    w.x += (dx / d) * step; w.y += (dy / d) * step;
+    w.alt += ((w.cargo === 'pickup' ? 240 : f.alt) - w.alt) * Math.min(1, dt * 0.5);
+    w.bank += (18 - w.bank) * Math.min(1, dt * 1.6);
+    if (w.timer <= 0) {
+      w.mode = 'returning'; w.delivered++;
+      w.event = 'delivered';
+    }
+    return w;
+  }
+  const slot = formationSlot(f);
+  // Spring-and-lag following. A hard bank stretches the spring: she
+  // cannot hold echelon through it and drops back loose, which is
+  // the whole formation game — fly smooth, keep your wingman useful.
+  const hardBank = Math.abs(f.bank) > 33;
+  const k = hardBank ? 0.16 : 0.85;
+  const lag = Math.min(1, dt * k);
+  w.x += (slot.x - w.x) * lag;
+  w.y += (slot.y - w.y) * lag;
+  w.alt += (slot.alt - w.alt) * Math.min(1, dt * 0.7);
+  w.bank += (f.bank * 0.88 - w.bank) * Math.min(1, dt * 1.9);
+  let dh = ((f.heading - w.heading + 540) % 360) - 180;
+  w.heading = (w.heading + dh * Math.min(1, dt * 1.4) + 360) % 360;
+  w.speed = f.speed;
+  const q = formationQuality(w, f);
+  w.slotDist = q.dist; w.quality = q.quality;
+  if (w.mode === 'returning' && q.quality === 'tight') {
+    w.mode = 'formation'; w.event = 'rejoined'; w.cargo = null;
+  }
+  return w;
+}
+
+// Send Second Seven to do the current job. Refused, with the reason
+// said out loud, when she is loose, already away, or too dirty to
+// climb back — the refusal is information, not a dead key.
+export function dispatchWingman(w, f, target) {
+  if (!target || (target.kind !== 'pod' && target.kind !== 'pickup'))
+    return { ok: false, reason: 'Nothing for her to take. Pods and pickups only.' };
+  if (w.mode !== 'formation')
+    return { ok: false, reason: 'Second Seven is already away, Seven.' };
+  if (w.quality !== 'tight')
+    return { ok: false, reason: 'She is loose on your wing. Ease the bank, let her close up.' };
+  if (w.ash > 82)
+    return { ok: false, reason: 'Her wings are caked, Seven. She needs a wash before work.' };
+  const dist = Math.hypot(target.x - w.x, target.y - w.y);
+  w.mode = 'dispatched'; w.cargo = target.kind; w.tx = target.x; w.ty = target.y;
+  w.targetLabel = target.label || '';
+  w.timer = Math.max(6, dist / 95); // her cruise, metres a second
+  return { ok: true, eta: Math.round(w.timer), kind: target.kind };
+}
+
+// -------------------------------------------------------- radio calls
+// Event-driven callouts, not a tape loop. Each trigger fires once
+// per crossing (the caller keeps the fired set), highest priority
+// first, and every line carries the number that caused it. Speakers
+// are the people already in this sky: Maren, Tomas, and Ilya.
+export function radioCallout(ctx) {
+  const { f, sortie, mods, wingman, fired } = ctx;
+  const stall = stallSpeed(f.ash, mods, f.flap);
+  const margin = Math.round(f.speed - stall);
+  const squall = squallAt(sortie, f.time);
+  const sq = bearingTo(f, squall);
+  const calls = [
+    ['wall60', 90, f.wall < 60 && f.wall > 0, 'Maren · Rim Station',
+      `Wall is a minute out, Seven. Lane 4 or the lake, pick one now.`],
+    ['bingo', 80, f.fuel < 38, 'Maren · Rim Station',
+      `Tanks are talking — ${Math.round(f.fuel)} kilos. That is the whole conversation.`],
+    ['stallmargin', 70, margin < 14 && f.speed >= stall, 'Tomas · Observatory',
+      `Stall margin is ${margin} knots and shrinking. Nose down or wash, Seven.`],
+    ['ashheavy', 60, f.ash >= 65, 'Tomas · Observatory',
+      `Ash load ${Math.round(f.ash)} percent. She is flying like a wet mattress, I can see it from here.`],
+    ['wingloose', 55, wingman?.quality === 'loose' && wingman?.mode === 'formation',
+      'Ilya · Second Seven', `You are throwing me off your wing, Seven. Steady her and I will close up.`],
+    ['squallnear', 50, f.ash > 30 && sq.dist < 1500, 'Ilya · Second Seven',
+      `Squall wash ${(sq.dist / 1000).toFixed(1)} klicks ${sq.point} and drifting. Rain is cheaper than stall speed.`],
+    ['ashmid', 40, f.ash >= 38, 'Maren · Rim Station',
+      `Wings are greying, Seven — ${Math.round(f.ash)} percent. Plan the wash before the wall plans you.`],
+  ];
+  for (const [id, , when, who, line] of calls) {
+    if (when && !fired.has(id)) return { id, who, line };
+  }
+  return null;
 }
