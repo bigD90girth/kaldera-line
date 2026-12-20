@@ -9,6 +9,7 @@
 
 import { FEATS, REFITS, SORTIES, baseMods, buyRefit, draftRefits } from './data.js';
 import { ZONES, applyEvent, canWaterLand, decisionCall, dispatchWingman, gradeLanding, newFlight, newWingman, radioCallout, stallSpeed, stepFlight, stepWingman } from './flight.js';
+import { approachState, gradeInstrument, isNight, nightDecisionCall, talkDown } from './night.js';
 import { draw } from './render.js';
 import { initAudio, isMuted, setMuted, sfx, updateAudio } from './audio.js';
 
@@ -26,6 +27,7 @@ const state = {
   objectives: [], target: null, targets: [], decision: null,
   radioIdx: 0, message: '', messageT: 0, landing: null, pay: 0,
   wingman: null, radio: null, radioFired: new Set(), radioCooldown: 0, draft: null,
+  approach: null, talkTimer: 0, glassWarned: false,
   eventFired: false, decisionFired: false, callBonus: 0, pressOnTarget: false,
 };
 for (const r of REFITS) if (state.owned.has(r.id)) r.apply(state.mods);
@@ -70,14 +72,19 @@ function startSortie(so) {
   state.radioIdx = so.id - 1; state.camera = 'chase'; state.paused = false;
   state.wingman = newWingman(state.f);
   state.radioFired = new Set(); state.radioCooldown = 0;
-  state.radio = { who: 'Ilya · Second Seven',
-    line: 'On your left, Seven, echelon tight. Send me for a pod or a pickup with G — or keep me close and fly smooth.' };
+  state.approach = null; state.talkTimer = 0; state.glassWarned = false;
+  if (isNight(so)) state.f.glass = 18; // the dark air is already on the glass
+  state.radio = isNight(so)
+    ? { who: 'Maren · Rim Station',
+        line: 'Full dark, Seven. Flare path will be lit on Lane 4 when you turn for home — needles and my voice, that is the way in.' }
+    : { who: 'Ilya · Second Seven',
+        line: 'On your left, Seven, echelon tight. Send me for a pod or a pickup with G — or keep me close and fly smooth.' };
   state.objectives = [
     { label: 'Thread the departure ring', done: false, active: true, points: 600 },
     ...(so.pods ? [{ label: `Drop ${so.pods} sensor pods (Space)`, done: false, points: 900 * so.pods }] : []),
     ...(so.evac ? [{ label: `Lift ${so.evac} souls at ${so.place}`, done: false, points: 800 }] : []),
     { label: 'Bonus: wash ash on a skim', done: false, points: 500 },
-    { label: 'Land Lake Lane 4, graded', done: false, points: 1000 },
+    { label: isNight(so) ? 'Night approach: flare path + needles' : 'Land Lake Lane 4, graded', done: false, points: isNight(so) ? 1320 : 1000 },
   ];
   state.screen = 'fly';
   say(`SORTIE ${so.id} — ${so.name}. ${so.brief}`, 7);
@@ -97,7 +104,9 @@ function advanceTarget() {
   // the decision call lands when the run home begins
   if (state.target?.kind === 'land' && !state.decisionFired) {
     state.decisionFired = true;
-    state.decision = decisionCall(state.f, state.sortie, state.mods);
+    state.decision = isNight(state.sortie)
+      ? nightDecisionCall(state.f, state.sortie, state.mods)
+      : decisionCall(state.f, state.sortie, state.mods);
     sfx.call();
   }
 }
@@ -107,12 +116,23 @@ function answerCall(key) {
   const f = state.f;
   f.calls++;
   if (f.calls >= 5) awardFeat('callmade');
-  if (key === '2') {
+  if (key === '2' && isNight(state.sortie)) {
+    // go around in the dark: fuel and glass are the price of a second look
+    f.pressedOn = true; state.pressOnTarget = true;
+    state.callBonus = 380;
+    f.fuel = Math.max(0, f.fuel - 22); f.glass = Math.min(100, f.glass + 18);
+    state.targets.unshift({ kind: 'pod', x: 500, y: -300, alt: 1600, label: 'GO-AROUND CIRCUIT — VENT RING, THEN THE FLARES', points: 1200 });
+    state.target = state.targets[0]; state.stage = 2;
+    say('GOING AROUND. Twenty-two kilos gone, glass closing — one circuit, then the flare path, no third look.', 5);
+  } else if (key === '2') {
     f.pressedOn = true; state.pressOnTarget = true;
     state.callBonus = 300;
     state.targets.unshift({ kind: 'pod', x: 500, y: -300, alt: 1600, label: 'ONE MORE POD — VENT RING', points: 1200 });
     state.target = state.targets[0]; state.stage = 2;
     say('PRESS ON. One more pod through the vent ring, then home heavy.', 5);
+  } else if (isNight(state.sortie)) {
+    state.callBonus = 0;
+    say('COMMITTED. Flare path on Lane 4, needles crossed, Maren talking you down. Wipe the glass with V.', 5);
   } else {
     state.callBonus = 0;
     say(canWaterLand(f) ? 'STRAIGHT IN. Lane 4, lamps lit, bring her home.' : 'RIM STRIP 14 it is. Dry ground, longer leg.', 5);
@@ -202,6 +222,12 @@ function finishLanding() {
   const f = state.f, so = state.sortie;
   const offset = Math.abs(f.y - state.target.y) * 0.4;
   const grade = gradeLanding(f, so, state.mods, offset);
+  if (isNight(so)) {
+    // the dark landing is graded on the needles at touchdown
+    grade.instrument = gradeInstrument(approachState(f, { ...state.target, heading: ZONES.lane.heading }));
+    grade.points = Math.max(0, grade.points + grade.instrument.points);
+    grade.max = 1320;
+  }
   grade.stars = grade.points >= 820 ? 3 : grade.points >= 580 ? 2 : 1;
   f.score += grade.points * (1 + f.mult) + state.callBonus;
   state.pay = Math.round((grade.points / 2 + f.evacuees * 60 * state.mods.evacPay + state.callBonus) * state.mods.decisionPay);
@@ -210,7 +236,7 @@ function finishLanding() {
   state.stars[so.id] = Math.max(state.stars[so.id] || 0, grade.stars);
   state.unlocked = Math.min(8, Math.max(state.unlocked, so.id + 1));
   state.landing = grade;
-  completeObjective('Land on Lake Lane');
+  completeObjective('Land Lake Lane'); completeObjective('Night approach');
   // feats, checked against the flight just flown
   if (f.ash < 10) awardFeat('cleanwings');
   if (f.ash > 70) awardFeat('heavyash');
@@ -337,6 +363,19 @@ function tick(now) {
       if (call) { state.radioFired.add(call.id); state.radio = call; state.radioCooldown = 9; sfx.click(); }
       else state.radioCooldown = 0.6;
     }
+    if (isNight(so) && state.target?.kind === 'land') {
+      state.approach = approachState(f, { ...state.target, heading: ZONES.lane.heading });
+      state.talkTimer -= dt;
+      if (state.talkTimer <= 0) {
+        const td = talkDown(state.approach);
+        if (td) { state.radio = td; sfx.click(); }
+        state.talkTimer = 11;
+      }
+      if (f.glass > 70 && !state.glassWarned) {
+        state.glassWarned = true;
+        feedback('GLASS CLOSING OVER — V TO WIPE, OR LAND ON NEEDLES');
+      }
+    } else state.approach = null;
     if (f.feedbackT > 0) f.feedbackT -= dt;
     if (f.mult === 3) { mult8Time += dt; if (mult8Time > 10) awardFeat('caldera8'); }
     else mult8Time = 0;
@@ -397,34 +436,37 @@ function tick(now) {
 // game for screenshots/, same code the player flies.
 const shot = new URLSearchParams(location.search).get('shot');
 if (shot) {
-  startSortie(SORTIES[4]); // sortie 5: ASH ON THE WINGS, front III
+  // the final's poses are the night finale: sortie 8, full dark,
+  // flare path lit, needles crossed, decision call open
+  startSortie(SORTIES[7]);
   const f = state.f;
   Object.assign(f, {
-    x: -300, y: 100, alt: 1520, heading: 84, speed: 124, bank: 21, pitch: 3,
-    throttle: 0.68, ash: 46, fuel: 118, score: 18450, streakTime: 31, mult: 2,
-    wall: 192, rings: 2, podsHit: 1, evacuees: 0, glass: 58,
+    x: -888, y: 215, alt: 520, heading: 84, speed: 108, bank: 14, pitch: 1,
+    throttle: 0.58, ash: 52, fuel: 74, score: 28450, streakTime: 31, mult: 2,
+    wall: 168, rings: 2, podsHit: 3, evacuees: 9, glass: 64, flap: 1, vspeed: -420,
   });
   f.damage.floatL = 38; f.damage.engineR = 74;
-  f.feedback = 'COORDINATED TURN · 21° BANK  +616'; f.feedbackT = 99;
-  state.stage = 2; state.radioIdx = 0;
+  f.feedback = 'ON THE GLIDE  +616'; f.feedbackT = 99;
+  state.stage = 3; state.radioIdx = 8;
   state.wingman = newWingman(f);
-  state.wingman.ash = 31; state.wingman.slotDist = 84; state.wingman.quality = 'tight';
-  state.radio = { who: 'Ilya · Second Seven',
-    line: 'Tight on your left, Seven. Squall is drifting east — the wash rack moves now, mind. G sends me for that pod.' };
+  state.wingman.ash = 41; state.wingman.slotDist = 84; state.wingman.quality = 'tight';
+  state.radio = { who: 'Maren · Rim Station',
+    line: 'On the glide, on the centreline, Seven. Flare path lit ahead — keep the needles crossed and she is yours.' };
   state.objectives = [
     { label: 'Thread the departure ring', done: true, points: 600 },
-    { label: 'Drop 3 sensor pods (Space)', done: false, active: true, points: 2700 },
-    { label: 'Lift 7 souls at Cinderfall Post', done: false, points: 800 },
+    { label: 'Drop 3 sensor pods (Space)', done: true, points: 2700 },
+    { label: 'Lift 9 souls at Rim Station', done: true, points: 800 },
     { label: 'Bonus: wash ash on a skim', done: true, points: 500 },
-    { label: 'Land Lake Lane 4, graded', done: false, points: 1000 },
+    { label: 'Night approach: flares', done: false, active: true, points: 1320 },
   ];
-  state.target = { kind: 'pod', x: 650, y: -250, alt: 1600, label: 'POD RING 2/3 — SPACE TO DROP', points: 900 };
-  state.decision = decisionCall(f, state.sortie, state.mods);
-  state.credits = 2140; state.souls = 24; state.unlocked = 6;
-  state.stars = { 1: 3, 2: 3, 3: 2, 4: 2 };
+  state.target = { kind: 'land', x: 1500, y: -100, alt: 60, label: 'LAKE LANE 4 — FLARE PATH LIT', points: 1320 };
+  state.approach = approachState(f, { ...state.target, heading: ZONES.lane.heading });
+  state.decision = nightDecisionCall(f, state.sortie, state.mods);
+  state.credits = 2140; state.souls = 41; state.unlocked = 8;
+  state.stars = { 1: 3, 2: 3, 3: 2, 4: 2, 5: 3, 6: 2, 7: 2 };
   ['ashplow', 'washbar', 'bigfloats', 'tank', 'trimtab', 'wiper'].forEach((id) => state.owned.add(id));
   ['cleanwings', 'skimwash', 'ringstreak', 'greased', 'callmade', 'squallbath'].forEach((id) => state.feats.add(id));
-  if (shot === 'cockpit') { state.camera = 'cockpit'; state.decision = null; }
+  if (shot === 'cockpit') { state.camera = 'cockpit'; state.decision = null; f.glass = 72; }
   if (shot === 'campaign') {
     state.decision = null;
     state.draft = draftRefits(state.owned, 5);
@@ -432,9 +474,9 @@ if (shot) {
   }
   if (shot === 'landing') {
     state.decision = null; f.ash = 63; f.fuel = 31; f.speed = 86; f.vspeed = -140;
-    f.evacuees = 7; f.podsHit = 3; f.wall = 74; f.score = 31200; state.callBonus = 300;
-    state.target = { kind: 'land', x: ZONES.lane.x, y: ZONES.lane.y, alt: 40, label: 'LAKE LANE 4', points: 1000 };
-    f.y = ZONES.lane.y + 30;
+    f.evacuees = 9; f.podsHit = 3; f.wall = 74; f.score = 31200; state.callBonus = 300;
+    f.x = 1462; f.y = -96; f.alt = 40; f.glass = 78;
+    state.target = { kind: 'land', x: 1500, y: -100, alt: 40, label: 'LAKE LANE 4', points: 1320 };
     finishLanding();
   }
   state.t = 12.4;

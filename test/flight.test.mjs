@@ -168,3 +168,54 @@ assert.ok(!buyRefit(owned, m2, 9999, draft[0].id).ok, 'no buying twice');
 assert.ok(!buyRefit(owned, m2, 10, draft[1].id).ok, 'no buying on empty pockets');
 
 console.log('flight tests: all passed');
+
+// --- FINAL: night instrument approach, flare path, glass closing
+import { FLARE_PATH, approachState, gradeInstrument, isNight, nightDecisionCall, talkDown } from '../game/src/night.js';
+import { glassRate } from '../game/src/flight.js';
+const night8 = SORTIES[7];
+assert.ok(isNight(night8) && !isNight(SORTIES[0]), 'only the finale is full dark');
+assert.equal(SORTIES.filter((s) => s.night).length, 1, 'one night sortie');
+// on the glide, on the centreline: needles crossed
+f = newFlight(night8, mods);
+Object.assign(f, { x: -888, y: 215, alt: 520, heading: 84 });
+const lane = { x: 1500, y: -100, heading: 82 };
+let app = approachState(f, lane);
+assert.ok(app.dist > 2300 && app.dist < 2500, `approach dist ${app.dist}`);
+assert.ok(app.centred && Math.abs(app.locDots) < 0.6, `centred needles loc ${app.loc} gs ${app.gs}`);
+assert.ok(!app.decision, 'above decision height');
+// wide and low: needles pinned, talk-down says the correction
+Object.assign(f, { x: -888, y: 700, alt: 180 });
+app = approachState(f, lane);
+assert.ok(Math.abs(app.locDots) > 1 && app.gs < -100, `wide/low loc ${app.loc} gs ${app.gs}`);
+assert.ok(app.decision, 'below decision height');
+const td = talkDown(app);
+assert.ok(td.who.includes('Maren') && td.line.includes('Decision height'), 'talk-down at decision');
+// centred at decision: land her
+Object.assign(f, { x: 1100, y: -60, alt: 150 });
+app = approachState(f, lane);
+assert.ok(talkDown(app).line.includes('flare') || talkDown(app).line.includes('Flares'), 'centred talk-down');
+// instrument grade: crossed needles pay, wide in the dark costs
+const crossed = gradeInstrument(approachState({ x: 1462, y: -96, alt: 40 }, lane));
+assert.equal(crossed.word, 'NEEDLES CROSSED'); assert.equal(crossed.points, 320);
+const wide = gradeInstrument(approachState({ x: 900, y: 500, alt: 40 }, lane));
+assert.ok(wide.points < 0, `wide grade ${wide.points}`);
+// night decision call: two numbered options, darkness priced
+f = newFlight(night8, mods); Object.assign(f, { ash: 52, glass: 64, wall: 168 });
+const ncall = nightDecisionCall(f, night8, mods);
+assert.equal(ncall.options.length, 2);
+assert.ok(ncall.options[0].label.includes('FLARE PATH') && ncall.options[1].detail.includes('22 kg'),
+  'night call prices the go-around');
+assert.ok(ncall.body.includes('64%'), 'night call reads the glass');
+// glass closes at night even outside the columns, faster near the wall
+f = newFlight(night8, mods); f.wall = night8.wall;
+const earlyRate = glassRate(f, night8, false);
+f.wall = 20;
+assert.ok(glassRate(f, night8, false) > earlyRate && earlyRate > 0, 'night glass closes, faster late');
+assert.equal(glassRate(f, SORTIES[0], false), 0, 'day glass only dusts in columns');
+f = newFlight(night8, mods); Object.assign(f, { x: -3000, y: 2000, alt: 900, glass: 10 });
+for (let i = 0; i < 600; i++) stepFlight(f, night8, mods, { roll: 0, pitch: 0, throttle: 0 }, 1 / 60);
+assert.ok(f.glass > 20, `glass closes in dark air, got ${f.glass}`);
+// wipe still buys it back (main.js key V subtracts 55)
+assert.ok(FLARE_PATH.pairs >= 12 && FLARE_PATH.decisionFt === 220, 'flare path geometry real');
+
+console.log('night tests: all passed');

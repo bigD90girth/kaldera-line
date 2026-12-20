@@ -119,7 +119,7 @@ export function stepFlight(f, sortie, mods, input, dt) {
     f.ash -= washed; f.washed += washed;
   }
   f.glass = Math.min(100, Math.max(0, f.glass
-    + (inColumn ? 2.6 * dt : 0) - (inSquall ? 6 * dt : 0) - (mods.autoWipe ? 1.2 * dt : 0)));
+    + glassRate(f, sortie, inColumn) * dt - (inSquall ? 6 * dt : 0) - (mods.autoWipe ? 1.2 * dt : 0)));
 
   // --- controls, with damage and ash pulling at the airframe
   const ashPull = (f.ash / 100) * 7 * mods.rollPull; // deg of unwanted bank
@@ -172,6 +172,16 @@ export function stepFlight(f, sortie, mods, input, dt) {
 }
 
 export function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+// Ash on the cockpit glass, percent a second. By day only the
+// columns dust it. On the night sortie the dark air itself is full
+// of ash, so the glass closes the whole way in, faster as the wall
+// nears — wipe it (V) or land on instruments alone.
+export function glassRate(f, sortie, inColumn) {
+  if (!sortie?.night) return inColumn ? 2.6 : 0;
+  const wallNear = 1 - Math.min(1, Math.max(0, f.wall / Math.max(1, sortie.wall)));
+  return 1.15 + wallNear * 1.5 + (inColumn ? 2.2 : 0);
+}
 
 // Landing grade: speed against the (ash-raised) stall, sink, centreline.
 // A damaged float closes the lake; the strip stays open, further away.

@@ -15,9 +15,15 @@
 // rain squall drifts and the chart/HUD track the moving wash rack;
 // radio callouts fire off real thresholds; and between sorties a
 // refit draft deals three cards off the bench, pick one.
+// Final leap: sortie 8 is full dark — moon, eruption glow on the
+// rim, a burning flare path converging on Lake Lane 4, landing
+// light on the water, ILS needles in the HUD, ash closing over the
+// cockpit glass. Night here is lit, not empty: flares, village and
+// strip lamps, wingman nav lights and the moon path carry it.
 
 import { FRONTS, MULTIPLIERS, RADIO, REFITS, FEATS, SORTIES } from './data.js';
 import { ZONES, bearingTo, fmtClock, squallAt, stallSpeed, weatherFor } from './flight.js';
+import { FLARE_PATH, isNight } from './night.js';
 
 export const W = 1600, H = 900;
 const INK = '#f4f1e8', DIM = '#b9c4d6', ORANGE = '#ff8a2a', RED = '#ff4b3e';
@@ -44,6 +50,7 @@ function rnd(n) { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v -
 
 // ---------------------------------------------------------------- scene
 function drawSky(c, s) {
+  if (isNight(s.sortie)) return drawNightSky(c, s);
   const g = c.createLinearGradient(0, 0, 0, 620);
   g.addColorStop(0, '#1b2450'); g.addColorStop(0.42, '#4a3a72');
   g.addColorStop(0.72, '#c65a4e'); g.addColorStop(1, '#ffb35c');
@@ -65,6 +72,41 @@ function drawSky(c, s) {
   c.globalAlpha = 1;
 }
 
+// Full dark, but lit: a big moon with halo, dense stars, and the
+// eruption glowing orange-purple behind the rim so the horizon
+// burns instead of going black.
+function drawNightSky(c, s) {
+  const g = c.createLinearGradient(0, 0, 0, 640);
+  g.addColorStop(0, '#16205c'); g.addColorStop(0.45, '#2c3880');
+  g.addColorStop(0.75, '#5c4484'); g.addColorStop(1, '#b0605c');
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  // stars, dense and bright up top, thinning into the glow
+  for (let i = 0; i < 340; i++) {
+    const x = rnd(i + 2000) * W, y = rnd(i + 2200) * 430;
+    c.globalAlpha = (0.35 + rnd(i + 2400) * 0.65) * (1 - y / 520);
+    c.fillStyle = rnd(i + 2600) > 0.82 ? '#ffe9bd' : '#eaf2ff';
+    const r = rnd(i + 2800) > 0.93 ? 2.6 : 1.6;
+    c.fillRect(x, y, r, r);
+  }
+  c.globalAlpha = 1;
+  // moon, upper left of the vent column, halo wide
+  const mx = 430 - (s.f.heading - 82) * 2.2, my = 196;
+  const mg = c.createRadialGradient(mx, my, 10, mx, my, 330);
+  mg.addColorStop(0, 'rgba(240,246,255,0.85)'); mg.addColorStop(0.16, 'rgba(190,210,255,0.38)');
+  mg.addColorStop(1, 'rgba(150,180,255,0)');
+  c.fillStyle = mg; c.fillRect(mx - 340, my - 340, 680, 680);
+  c.fillStyle = '#f4f7ff'; c.beginPath(); c.arc(mx, my, 46, 0, 7); c.fill();
+  c.fillStyle = 'rgba(178,192,224,0.55)';
+  for (const [dx, dy, r] of [[-14, -8, 10], [12, 14, 8], [18, -16, 6], [-4, 22, 6], [-26, 12, 5]]) {
+    c.beginPath(); c.arc(mx + dx, my + dy, r, 0, 7); c.fill();
+  }
+  // eruption glow: lava light thrown up behind the rim, centre-right
+  const eg = c.createRadialGradient(880, 560, 20, 880, 560, 560);
+  eg.addColorStop(0, 'rgba(255,145,60,0.85)'); eg.addColorStop(0.45, 'rgba(235,100,65,0.45)');
+  eg.addColorStop(1, 'rgba(200,70,60,0)');
+  c.fillStyle = eg; c.fillRect(300, 0, 1200, 640);
+}
+
 function ridge(c, baseY, amp, color, seed, shift, snow) {
   c.beginPath(); c.moveTo(-40, H);
   for (let x = -40; x <= W + 40; x += 46) {
@@ -82,8 +124,9 @@ function ridge(c, baseY, amp, color, seed, shift, snow) {
 
 function drawTerrain(c, s) {
   const shift = (s.f.heading - 82) * 6;
-  ridge(c, 520, 190, '#3d3468', 11, shift * 0.4, true);   // far caldera rim
-  ridge(c, 585, 130, '#2c2a52', 47, shift * 0.7, false);  // near rim, ash-grey
+  const night = isNight(s.sortie);
+  ridge(c, 520, 190, night ? '#5a5296' : '#3d3468', 11, shift * 0.4, true);   // far caldera rim
+  ridge(c, 585, 130, night ? '#453e78' : '#2c2a52', 47, shift * 0.7, false);  // near rim, ash-grey
   // lava vents glowing on the far shore
   for (const [vx, vy] of [[640, 545], [760, 558], [905, 540]]) {
     const x = vx - shift * 0.5;
@@ -94,14 +137,14 @@ function drawTerrain(c, s) {
   }
   // the lake: turquoise, dawn-lit, filling the lower frame
   const lg = c.createLinearGradient(0, 560, 0, H);
-  lg.addColorStop(0, '#1d7f8c'); lg.addColorStop(0.35, '#17a2a8');
-  lg.addColorStop(1, '#0b5e74');
+  if (night) { lg.addColorStop(0, '#1a7494'); lg.addColorStop(0.35, '#1490a8'); lg.addColorStop(1, '#0a4d70'); }
+  else { lg.addColorStop(0, '#1d7f8c'); lg.addColorStop(0.35, '#17a2a8'); lg.addColorStop(1, '#0b5e74'); }
   c.fillStyle = lg;
   c.beginPath(); c.moveTo(0, 592);
   c.quadraticCurveTo(W * 0.5, 548, W, 596); c.lineTo(W, H); c.lineTo(0, H); c.closePath(); c.fill();
-  // sun glitter path + wave flecks
-  c.fillStyle = 'rgba(255,205,140,0.5)';
-  for (let i = 0; i < 130; i++) {
+  // sun glitter path by day, moon path by night + wave flecks
+  c.fillStyle = night ? 'rgba(220,235,255,0.75)' : 'rgba(255,205,140,0.5)';
+  for (let i = 0; i < (night ? 210 : 130); i++) {
     const y = 600 + rnd(i + 300) * 280;
     const spread = 30 + (y - 600) * 0.55;
     const x = 470 - shift + (rnd(i + 500) - 0.5) * spread * 2;
@@ -124,8 +167,9 @@ function drawTerrain(c, s) {
   // reflected in the lake — the places the sorties are flown for
   drawEmberwick(c, 352 - shift * 0.6, 650, s);
   drawStrip(c, 1074 - shift * 0.6, s);
-  // Lake Lane 4: buoy line with lamps, the way home
-  drawLane(c, s);
+  // Lake Lane 4: buoy line with lamps, the way home (at night the
+  // flare path takes its place, drawn over the terrain)
+  if (!night) drawLane(c, s);
   // foreground shore silhouettes, pines and lamps, for depth
   drawShoreCorner(c, 0, 1, s);
   drawShoreCorner(c, W, -1, s);
@@ -439,6 +483,103 @@ function drawThermals(c, s) {
   }
 }
 
+// The flare path: two rows of burning flares on black water,
+// converging to the touchdown point under your nose, threshold
+// greens across the near end, a PAPI pair judging your glide.
+// This is the runway at night — Maren's people light it by hand.
+function drawFlarePath(c, s, cockpit = false) {
+  if (!isNight(s.sortie)) return;
+  const cx = 800 - (s.f.heading - 82) * 4;
+  const farY = cockpit ? 396 : 548, nearY = cockpit ? 548 : 716;
+  // lit water between the rows: warm wash the flares throw
+  const wg = c.createLinearGradient(0, farY, 0, nearY);
+  wg.addColorStop(0, 'rgba(255,150,60,0.16)'); wg.addColorStop(1, 'rgba(255,140,50,0.42)');
+  c.fillStyle = wg;
+  c.beginPath(); c.moveTo(cx - 56, farY); c.lineTo(cx + 56, farY);
+  c.lineTo(cx + 400, nearY); c.lineTo(cx - 400, nearY); c.closePath(); c.fill();
+  // centreline dashes of reflected light
+  for (let i = 0; i < 9; i++) {
+    const t = i / 8, y = farY + 16 + t * (nearY - farY - 30);
+    c.fillStyle = `rgba(255,220,170,${0.35 + t * 0.4})`;
+    c.fillRect(cx - (2 + t * 5), y, 4 + t * 10, 6 + t * 16);
+  }
+  for (let i = 0; i < FLARE_PATH.pairs; i++) {
+    const t = i / (FLARE_PATH.pairs - 1);          // 0 far, 1 near
+    const y = farY + Math.pow(t, 1.35) * (nearY - farY);
+    const spread = 56 + Math.pow(t, 1.35) * 344;
+    const flick = 0.82 + Math.sin(s.t * 9 + i * 2.7) * 0.18;
+    for (const side of [-1, 1]) {
+      const x = cx + side * spread;
+      const r = (5 + t * 15) * flick;
+      const g = c.createRadialGradient(x, y, 1, x, y, r * 2.6);
+      g.addColorStop(0, 'rgba(255,225,170,0.95)');
+      g.addColorStop(0.35, 'rgba(255,150,60,0.55)');
+      g.addColorStop(1, 'rgba(255,110,40,0)');
+      c.fillStyle = g; c.beginPath(); c.arc(x, y, r * 2.6, 0, 7); c.fill();
+      c.fillStyle = '#fff3d6'; c.beginPath(); c.arc(x, y, r * 0.42, 0, 7); c.fill();
+      // reflection streak down the water
+      c.fillStyle = `rgba(255,170,80,${0.30 + t * 0.3})`;
+      c.fillRect(x - r * 0.16, y + r * 0.5, r * 0.32, 14 + t * 44);
+    }
+  }
+  // threshold greens across the far end + PAPI glide lights
+  for (let i = -3; i <= 3; i++) {
+    const x = cx + i * 19;
+    const g = c.createRadialGradient(x, farY - 6, 1, x, farY - 6, 20);
+    g.addColorStop(0, 'rgba(120,255,170,0.9)'); g.addColorStop(1, 'rgba(60,230,120,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(x, farY - 6, 20, 0, 7); c.fill();
+    c.fillStyle = '#b8ffd2'; c.beginPath(); c.arc(x, farY - 6, 4, 0, 7); c.fill();
+  }
+  const gsDots = s.approach?.gsDots ?? 0;
+  for (let i = 0; i < 4; i++) {
+    const x = cx - 128 + i * 17, y = farY + 26;
+    const white = i < 2 - Math.round(gsDots);
+    c.fillStyle = white ? '#ffffff' : '#ff4b3e';
+    c.beginPath(); c.arc(x, y, 6, 0, 7); c.fill();
+    c.strokeStyle = 'rgba(10,16,34,0.8)'; c.lineWidth = 2; c.stroke();
+  }
+  text(c, 'PAPI', cx - 102, farY + 52, 14, DIM, 'center', 900);
+  // label rides along the left row, clear of the aeroplane
+  c.save(); c.translate(cx - 280, farY + 64); c.rotate(-0.62);
+  rr(c, -122, -16, 244, 32, 16);
+  c.fillStyle = 'rgba(10,16,34,0.82)'; c.fill();
+  c.strokeStyle = 'rgba(255,170,80,0.7)'; c.lineWidth = 1.5; c.stroke();
+  text(c, 'FLARE PATH · LANE 4', 0, 6, 17, '#ffd98a', 'center', 900);
+  c.restore();
+}
+
+// ILS needles: localizer and glide bars with dot scales, distance,
+// glass state and decision height — the instruments you land on.
+function drawApproach(c, s, cockpit = false) {
+  if (!isNight(s.sortie) || !s.approach) return;
+  const a = s.approach, f = s.f;
+  const x = 300, y = cockpit ? 506 : 660, w = 1000, h = 42;
+  panel(c, x, y, w, h);
+  c.strokeStyle = a.decision ? RED : 'rgba(255,170,80,0.8)'; c.lineWidth = 2.5;
+  rr(c, x, y, w, h, 12); c.stroke();
+  text(c, 'NIGHT APPROACH', x + 20, y + 29, 19, '#ffd98a', 'left', 900);
+  const bar = (bx, dots, label, note) => {
+    text(c, label, bx, y + 28, 15, DIM, 'left', 900);
+    const x0 = bx + 44, x1 = bx + 184, mid = (x0 + x1) / 2;
+    c.strokeStyle = 'rgba(185,196,214,0.55)'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(x0, y + 21); c.lineTo(x1, y + 21); c.stroke();
+    for (let d = -2; d <= 2; d++) {
+      c.fillStyle = d === 0 ? GOLD : DIM;
+      c.beginPath(); c.arc(mid + d * 28, y + 21, d === 0 ? 4 : 2.8, 0, 7); c.fill();
+    }
+    const nx = mid + Math.max(-2.5, Math.min(2.5, dots)) * 28;
+    c.fillStyle = Math.abs(dots) < 0.6 ? TEAL : Math.abs(dots) < 1.4 ? GOLD : RED;
+    c.beginPath(); c.moveTo(nx, y + 8); c.lineTo(nx - 7, y + 30); c.lineTo(nx + 7, y + 30);
+    c.closePath(); c.fill();
+    text(c, note, bx + 196, y + 28, 15, INK, 'left', 800);
+  };
+  bar(x + 222, a.locDots, 'LOC', `${Math.abs(a.loc)} m ${a.loc > 0 ? 'R' : 'L'}`);
+  bar(x + 512, -a.gsDots, 'GS', `${Math.abs(a.gs)} ft ${a.gs > 0 ? 'high' : 'low'}`);
+  text(c, a.decision ? 'DECISION HEIGHT'
+      : `${(a.dist / 1000).toFixed(1)} km · glass ${Math.round(f.glass)}% · V`,
+    x + w - 20, y + 29, 16, a.decision ? RED : f.glass > 70 ? RED : DIM, 'right', 900);
+}
+
 // ---------------------------------------------------------------- plane
 // Big twin-prop amphibian, chase view, banked with the flight model.
 // Ash dusting on the wings follows the real ash load; spray flies when
@@ -589,6 +730,16 @@ function drawPlane(c, s, o = {}) {
       text(c, `${Math.round(dmg)}%`, 1, 0, 15, '#fff', 'center', 900); }
     c.restore();
   }
+  // landing light at night: a cone thrown ahead onto the water,
+  // spray and ash lit inside it
+  if (isNight(s.sortie) && !o.noLight) {
+    const lg2 = c.createLinearGradient(0, -110, 0, -430);
+    lg2.addColorStop(0, 'rgba(255,240,200,0.42)'); lg2.addColorStop(1, 'rgba(255,240,200,0)');
+    c.fillStyle = lg2;
+    c.beginPath(); c.moveTo(-26, -104); c.lineTo(26, -104);
+    c.lineTo(190, -430); c.lineTo(-190, -430); c.closePath(); c.fill();
+    c.fillStyle = '#fff8e2'; c.beginPath(); c.arc(0, -112, 9, 0, 7); c.fill();
+  }
   // nav lights
   const blink = Math.sin(s.t * 4) > 0;
   c.fillStyle = blink ? '#ff4b3e' : '#7a2018';
@@ -718,7 +869,7 @@ function drawHUD(c, s, cockpit = false) {
 
   // ---- top centre: ash wall countdown giant, heading tape, multiplier
   panel(c, 520, 14, 560, 118);
-  text(c, 'ASH WALL CLOSES THE FIELDS', 800, 42, 19, DIM, 'center', 900);
+  text(c, isNight(sortie) ? 'ASH WALL CLOSES THE FIELDS · FULL DARK' : 'ASH WALL CLOSES THE FIELDS', 800, 42, 19, DIM, 'center', 900);
   const wallCol = f.wall < 75 ? RED : f.wall < 150 ? ORANGE : GOLD;
   text(c, fmtClock(f.wall), 800, 106, 66, wallCol, 'center', 900);
   // heading tape
@@ -895,6 +1046,7 @@ function drawHUD(c, s, cockpit = false) {
     f.ash > 38 ? ORANGE : TEAL, 'center', 900);
 
   if (s.decision) drawDecision(c, s);
+  drawApproach(c, s, cockpit);
 
   if (cockpit) {
     if (s.messageT > 0) {
@@ -998,7 +1150,7 @@ function drawCockpit(c, s) {
   if (f.glass > 2) {
     c.save();
     c.beginPath(); c.moveTo(300, 66); c.lineTo(1300, 66); c.lineTo(1170, 560); c.lineTo(430, 560); c.closePath(); c.clip();
-    c.fillStyle = `rgba(104,94,124,${Math.min(0.62, f.glass / 130)})`;
+    c.fillStyle = `rgba(104,94,124,${Math.min(0.48, f.glass / 170)})`;
     c.fillRect(280, 60, 1040, 520);
     for (let i = 0; i < 90; i++) {
       c.fillStyle = `rgba(70,62,92,${0.25 + rnd(i) * 0.4})`;
@@ -1035,7 +1187,12 @@ function drawCockpit(c, s) {
   c.strokeStyle = GOLD; c.lineWidth = 4;
   c.beginPath(); c.moveTo(648, 680); c.lineTo(670, 680); c.lineTo(680, 690); c.lineTo(690, 680); c.lineTo(712, 680); c.stroke();
   // annunciators
-  const ann = [
+  const ann = isNight(s.sortie) ? [
+    ['FLARE PATH LIT', false],
+    ['GLASS ' + Math.round(f.glass) + '% · V WIPE', f.glass > 62],
+    ['ASH LOAD ' + Math.round(f.ash) + '%', f.ash > 38],
+    ['WALL ' + fmtClock(f.wall), f.wall < 150],
+  ] : [
     ['ASH LOAD ' + Math.round(f.ash) + '%', f.ash > 38],
     ['STALL ' + Math.round(stall) + ' KT', f.speed < stall + 14],
     ['FLOAT L ' + Math.round(f.damage.floatL) + '%', f.damage.floatL < 70],
@@ -1072,7 +1229,7 @@ function drawCampaign(c, s) {
   drawSky(c, s); drawTerrain(c, s); drawAsh(c, s); drawThermals(c, s);
   c.fillStyle = 'rgba(8,12,28,0.72)'; c.fillRect(0, 0, W, H);
   text(c, 'KALDERA LINE', 800, 84, 64, INK, 'center', 900);
-  text(c, '8 sorties · 24 stages · 4 ash fronts · 16 refits · 20 feats — evacuation flying over a caldera lake',
+  text(c, '8 sorties · 24 stages · 4 ash fronts · 16 refits · 20 feats — evacuation flying, night flare-path finale',
     800, 122, 23, GOLD, 'center', 800);
   text(c, `credits ${s.credits}cr · feats ${s.feats.size}/20 · refits fitted ${s.owned.size}/16 · souls lifted ${s.souls}`,
     800, 154, 20, DIM, 'center', 800);
@@ -1086,6 +1243,7 @@ function drawCampaign(c, s) {
       x + 328, y + 38, 19, GOLD, 'right', 900);
     wrap(c, so.name, x + 20, y + 72, 310, 24, locked ? DIM : INK, 28);
     text(c, so.place, x + 20, y + 128, 18, TEAL, 'left', 800);
+    if (so.night) text(c, '☾ NIGHT — FLARE PATH + NEEDLES', x + 328, y + 128, 15, '#ffd98a', 'right', 900);
     text(c, `wind ${so.wind} kt · wall ${fmtClock(so.wall)} · ring ±${so.ring} m`, x + 20, y + 156, 17, DIM, 'left', 700);
     text(c, `fuel ${so.fuel} kg · ash ×${so.ash} · ${so.evac} souls · ${so.pods} pods`, x + 20, y + 182, 17, DIM, 'left', 700);
     text(c, FRONTS[so.front].name, x + 20, y + 208, 15, DIM, 'left', 700);
@@ -1113,11 +1271,11 @@ function drawLanding(c, s) {
   drawSky(c, s); drawTerrain(c, s); drawAsh(c, s); drawThermals(c, s); drawPlane(c, s);
   c.fillStyle = 'rgba(8,12,28,0.45)'; c.fillRect(0, 0, W, H);
   const L = s.landing, f = s.f;
-  panel(c, 430, 120, 740, 560);
-  c.strokeStyle = GOLD; c.lineWidth = 3; rr(c, 430, 120, 740, 560, 12); c.stroke();
+  panel(c, 430, 120, 740, L.instrument ? 632 : 560);
+  c.strokeStyle = GOLD; c.lineWidth = 3; rr(c, 430, 120, 740, L.instrument ? 632 : 560, 12); c.stroke();
   text(c, `SORTIE ${s.sortie.id} — ${s.sortie.place.toUpperCase()}`, 800, 176, 24, DIM, 'center', 900);
   text(c, L.word + ' LANDING', 800, 248, 72, GOLD, 'center', 900);
-  text(c, `${L.points} / 1000`, 800, 306, 40, INK, 'center', 900);
+  text(c, `${L.points} / ${L.max ?? 1000}`, 800, 306, 40, INK, 'center', 900);
   const rows = [
     ['touchdown', `${Math.round(f.speed)} kt · stall ${L.stall} kt (+${L.over} over)`],
     ['sink at contact', `${L.sink} fpm`],
@@ -1127,6 +1285,10 @@ function drawLanding(c, s) {
     ['ash wall to spare', fmtClock(f.wall)],
     ['rings threaded', `${f.rings} · pods ${f.podsHit}/${s.sortie.pods} · souls ${f.evacuees}`],
     ['sortie score', `${Math.round(f.score).toLocaleString()} · pay ${s.pay}cr`],
+    ...(L.instrument ? [
+      ['instrument approach', `${L.instrument.word} · ${L.instrument.points >= 0 ? '+' : ''}${L.instrument.points}`],
+      ['needles', `loc ${Math.abs(L.instrument.loc)} m · glide ${Math.abs(L.instrument.gs)} ft · glass ${Math.round(f.glass)}% closed`],
+    ] : []),
   ];
   let y = 356;
   for (const [k, v] of rows) {
@@ -1135,7 +1297,7 @@ function drawLanding(c, s) {
     y += 36;
   }
   text(c, '★★★'.slice(0, L.stars) + '☆☆☆'.slice(0, 3 - L.stars), 800, y + 26, 44, GOLD, 'center', 900);
-  text(c, 'Enter — campaign map · R — refit draft · Space — fly it again', 800, 726, 22, INK, 'center', 800);
+  text(c, 'Enter — campaign map · R — refit draft · Space — fly it again', 800, L.instrument ? 798 : 726, 22, INK, 'center', 800);
 }
 
 // Refit draft over the campaign map: the sortie cards and counts
@@ -1176,7 +1338,7 @@ function drawTitle(c, s) {
   text(c, 'KALDERA LINE', 800, 128, 96, INK, 'center', 900);
   text(c, '8 sorties · 24 stages · 4 ash fronts · 16 refits · 20 feats', 800, 176, 30, GOLD, 'center', 900);
   wrap(c, 'Fly an amphibian evacuation line over a caldera lake before the ash wall closes the fields. ' +
-    'Ash loads your wings and raises your stall — skim the lake or thread a squall to wash it off.',
+    'Ash loads your wings and raises your stall — skim the lake to wash clean, and land the last sortie in full dark on a flare path and needles.',
     400, 222, 800, 23, INK, 30, 'center');
   rr(c, 590, 292, 420, 58, 29); c.fillStyle = ORANGE; c.fill();
   text(c, 'ENTER — FLY SORTIE ' + s.sortie.id, 800, 330, 27, '#1a1206', 'center', 900);
@@ -1190,9 +1352,12 @@ export function draw(c, s) {
   if (s.screen === 'campaign') return drawCampaign(c, s);
   if (s.screen === 'landing') return drawLanding(c, s);
   if (s.screen === 'title') return drawTitle(c, s);
-  drawSky(c, s); drawTerrain(c, s); drawAsh(c, s); drawThermals(c, s); drawRing(c, s);
+  drawSky(c, s); drawTerrain(c, s); drawAsh(c, s); drawThermals(c, s);
+  drawFlarePath(c, s, s.camera === 'cockpit');
+  if (!(isNight(s.sortie) && s.target?.kind === 'land')) drawRing(c, s);
   drawWingman(c, s);
-  if (s.camera === 'cockpit') drawCockpit(c, s); else drawPlane(c, s);
+  if (s.camera === 'cockpit') drawCockpit(c, s);
+  else drawPlane(c, s, isNight(s.sortie) ? { y: 512 } : {});
   drawWingmanTag(c, s);
   drawHUD(c, s, s.camera === 'cockpit');
   if (s.paused && !s.shotMode) {

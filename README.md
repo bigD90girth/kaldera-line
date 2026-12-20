@@ -89,6 +89,19 @@ all three prices at once.
   1/2/3, the other two go back on the shelf, and the card tells you
   what you will hold after paying. Every refit is wired into the
   flight model, and fitted refits persist between sorties.
+- **The last sortie is flown in full dark.** Sortie 8 starts after
+  the light is gone. There is no dawn to aim at, just a moon, the
+  eruption glowing behind the rim, and a flare path Maren's people
+  light by hand on Lake Lane 4 — two rows of fire on black water,
+  threshold greens, a PAPI pair judging your glide. The HUD grows
+  ILS needles, localizer and glide, and Maren talks you down off
+  the same numbers: how far, how high, how far off centreline.
+  Ash keeps closing over the cockpit glass the whole way in, faster
+  as the wall nears, so you either keep wiping it clear with V or
+  land on the needles alone. The decision call changes with the
+  light, too. Commit to the flares, or go around for a second look
+  and pay for it in fuel and glass. Touchdown is graded on how
+  crossed the needles were when the floats met the water.
 - **20 feats** checked against the flight you actually flew: wash 40
   points of ash off on the lake, land under 15 kg of fuel, bring her
   home on split flaps, hold CALDERA ×8 for ten seconds.
@@ -123,8 +136,10 @@ Headless tests fly the same flight model the player does — ash
 accretion, skim and moving-squall wash, thermal lift, roll pull,
 stall, damage, landing grades, every refit changing a real number,
 Second Seven holding echelon, falling loose and delivering a pod,
-radio callouts firing once per threshold, and the refit draft
-dealing three unowned cards off a deterministic rotation:
+radio callouts firing once per threshold, the refit draft
+dealing three unowned cards off a deterministic rotation, and the
+night approach — needles centred on the glide, talk-down at
+decision height, instrument grades, glass closing in dark air:
 
 ```
 node test/flight.test.mjs

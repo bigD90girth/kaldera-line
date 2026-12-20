@@ -27,15 +27,17 @@ export const SORTIES = [
     brief: 'Eight villagers, one amphibian, light failing. Split flaps roll the aeroplane — plan the approach early.' },
   { id: 7, name: 'VENT RUNNER', place: 'The Boiling Shore', diff: 'ERUPTING', front: 3, wind: 26, wall: 210, ring: 28, fuel: 155, ash: 1.8, evac: 3, pods: 4, event: 'float',
     brief: 'Four pods into the boiling shore rings, three engineers out. The strongest lift lives inside the dirtiest air.' },
-  { id: 8, name: 'LAST PLANE OUT OF KALDERA', place: 'Caldera Rim Station', diff: 'ERUPTING', front: 3, wind: 29, wall: 195, ring: 25, fuel: 145, ash: 2.1, evac: 9, pods: 3, event: 'engine',
-    brief: 'Nine people on the rim station roof and the wall already walking. Nobody else is coming. It is you.' },
+  { id: 8, name: 'LAST PLANE OUT OF KALDERA', place: 'Caldera Rim Station', diff: 'ERUPTING · NIGHT', front: 3, wind: 29, wall: 195, ring: 25, fuel: 145, ash: 2.1, evac: 9, pods: 3, event: 'engine', night: true,
+    brief: 'Nine people on the rim station roof, full dark, the wall already walking. Home is a flare path, two needles and Maren talking you down. Nobody else is coming. It is you.' },
 ];
 
 // Three stages per sortie: out, work, home. Objectives are checked live.
 export const STAGES = SORTIES.flatMap((s) => [
   { sortie: s.id, n: 1, name: 'CLIMB OUT', goal: `Thread the departure ring over the lake, heading for ${s.place}.` },
   { sortie: s.id, n: 2, name: s.pods && s.evac ? 'PODS + PICKUP' : s.pods ? 'POD DROPS' : 'PICKUP', goal: s.pods ? `Drop ${s.pods} sensor pod${s.pods > 1 ? 's' : ''} through the glowing rings.` : `Touch down at ${s.place} and lift ${s.evac} people.` },
-  { sortie: s.id, n: 3, name: 'RUN FOR THE LANE', goal: 'Beat the ash wall home and put her on Lake Lane 4, graded on speed, centreline and sink.' },
+  { sortie: s.id, n: 3, name: s.night ? 'NIGHT INSTRUMENT APPROACH' : 'RUN FOR THE LANE',
+    goal: s.night ? 'Full dark: fly the flare path on needles and radio, graded on the instruments at touchdown.'
+      : 'Beat the ash wall home and put her on Lake Lane 4, graded on speed, centreline and sink.' },
 ]);
 
 // Sixteen refits. Each one changes a number the flight model actually
@@ -51,7 +53,7 @@ export const REFITS = [
   { id: 'podrack', name: 'POD RACK, QUICK RELEASE', cost: 200, desc: 'Pod drops score +50% and reload faster.', apply: (m) => { m.podScore *= 1.5; } },
   { id: 'thermal', name: 'THERMAL SNIFFER', cost: 340, desc: 'Vent lift +40%, marked on the chart.', apply: (m) => { m.thermal *= 1.4; } },
   { id: 'stallhorn', name: 'STALL HORN + SHAKER', cost: 190, desc: 'Warning 8 kt earlier, streak kept.', apply: (m) => { m.stallWarn += 8; } },
-  { id: 'lamp', name: 'LAKE LANE LAMPS', cost: 210, desc: 'Landing grade centreline window wider.', apply: (m) => { m.laneWindow *= 1.5; } },
+  { id: 'lamp', name: 'LAKE LANE LAMPS', cost: 210, desc: 'Centreline window wider; night flare path burns brighter.', apply: (m) => { m.laneWindow *= 1.5; } },
   { id: 'radio', name: 'OBSERVATORY UPLINK', cost: 230, desc: 'Decision calls pay +25%.', apply: (m) => { m.decisionPay *= 1.25; } },
   { id: 'skin', name: 'CERAMIC ASH SKIN', cost: 380, desc: 'Stall penalty from ash load −30%.', apply: (m) => { m.stallAsh *= 0.7; } },
   { id: 'gust', name: 'GUST DAMPERS', cost: 270, desc: 'Turbulence in columns −45%.', apply: (m) => { m.turb *= 0.55; } },
@@ -86,7 +88,7 @@ export const FEATS = [
   { id: 'caldera8', name: 'CALDERA ×8', desc: 'Hold the ×8 multiplier for 10 seconds.' },
   { id: 'allout', name: 'ALL OUT', desc: 'Evacuate every soul in the campaign.' },
   { id: 'eightlanes', name: 'EIGHT LANES', desc: 'Finish all 8 sorties.' },
-  { id: 'lastplane', name: 'LAST PLANE OUT', desc: 'Finish sortie 8 before the wall.' },
+  { id: 'lastplane', name: 'LAST PLANE OUT', desc: 'Fly the night flare path home on sortie 8.' },
 ];
 
 export const RADIO = [
@@ -98,6 +100,8 @@ export const RADIO = [
   ['Maren · Rim Station', 'People on the pier are waving. They can see your spray from here.'],
   ['Tomas · Observatory', 'Thermal over the boiling shore is strong. So is the ash inside it.'],
   ['Maren · Rim Station', 'Last plane out, Seven. Nobody else is coming. It is you.'],
+  ['Maren · Rim Station', 'Flare path is lit on Lane 4, Seven. Two rows of fire on black water. Fly the needles to it.'],
+  ['Ilya · Second Seven', 'I have your nav lights and nothing else, Seven. Stay on the glide and I stay on your wing.'],
 ];
 
 export const MULTIPLIERS = [
