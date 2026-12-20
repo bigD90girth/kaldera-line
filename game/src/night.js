@@ -77,8 +77,8 @@ export function nightDecisionCall(f, sortie, mods) {
     title: `DARK ON THE LAKE — CALL`,
     body: `Flare path lit on Lane 4. Glass ${Math.round(f.glass)}% closed, ash ${Math.round(f.ash)}%, stall ${stall} kt.`,
     options: [
-      { key: '1', label: 'FLY THE FLARE PATH IN', detail: `pay ${Math.round(780 * mods.decisionPay)}cr · needles + flares · wall ${wall}` },
-      { key: '2', label: 'GO AROUND, SECOND LOOK', detail: `pay ${Math.round(1080 * mods.decisionPay)}cr · burns 22 kg · glass closes` },
+      { key: '1', label: 'FLY THE FLARE PATH IN', detail: `pay ${Math.round(780 * mods.decisionPay)}cr · needles + flares` },
+      { key: '2', label: 'GO AROUND, SECOND LOOK', detail: `pay ${Math.round(1080 * mods.decisionPay)}cr · burns 22 kg` },
     ],
   };
 }

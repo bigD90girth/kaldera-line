@@ -70,7 +70,7 @@ export function baseMods() {
 // Twenty feats, each checked against live flight state.
 export const FEATS = [
   { id: 'cleanwings', name: 'CLEAN WINGS', desc: 'Finish a sortie under 10% ash load.' },
-  { id: 'dirtyshortcut', name: 'DIRTY SHORTCUT', desc: 'Cross an ash column and still land.' },
+  { id: 'wallrider', name: 'WALL RIDER', desc: 'Ride the ash wall bow wave for 12 seconds.' },
   { id: 'skimwash', name: 'SKIM WASH', desc: 'Wash 40 points of ash off on the lake.' },
   { id: 'squallbath', name: 'SQUALL BATH', desc: 'Wash ash in a rain squall.' },
   { id: 'thermalrider', name: 'THERMAL RIDER', desc: 'Gain 300 ft in a vent thermal, throttle low.' },

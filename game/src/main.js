@@ -10,6 +10,7 @@
 import { FEATS, REFITS, SORTIES, baseMods, buyRefit, draftRefits } from './data.js';
 import { ZONES, applyEvent, canWaterLand, decisionCall, dispatchWingman, gradeLanding, newFlight, newWingman, radioCallout, stallSpeed, stepFlight, stepWingman } from './flight.js';
 import { approachState, gradeInstrument, isNight, nightDecisionCall, talkDown } from './night.js';
+import { SURF, stepSurf, surfDecisionCall, surfState } from './surf.js';
 import { draw } from './render.js';
 import { initAudio, isMuted, setMuted, sfx, updateAudio } from './audio.js';
 
@@ -28,7 +29,7 @@ const state = {
   radioIdx: 0, message: '', messageT: 0, landing: null, pay: 0,
   wingman: null, radio: null, radioFired: new Set(), radioCooldown: 0, draft: null,
   approach: null, talkTimer: 0, glassWarned: false,
-  eventFired: false, decisionFired: false, callBonus: 0, pressOnTarget: false,
+  eventFired: false, decisionFired: false, callBonus: 0, pressOnTarget: false, surfCallFired: false,
 };
 for (const r of REFITS) if (state.owned.has(r.id)) r.apply(state.mods);
 
@@ -67,7 +68,7 @@ function startSortie(so) {
   state.f = newFlight(so, state.mods);
   state.targets = buildTargets(so);
   state.target = state.targets[0];
-  state.decision = null; state.eventFired = false; state.decisionFired = false;
+  state.decision = null; state.eventFired = false; state.decisionFired = false; state.surfCallFired = false;
   state.callBonus = 0; state.pressOnTarget = false; state.landing = null;
   state.radioIdx = so.id - 1; state.camera = 'chase'; state.paused = false;
   state.wingman = newWingman(state.f);
@@ -116,6 +117,18 @@ function answerCall(key) {
   const f = state.f;
   f.calls++;
   if (f.calls >= 5) awardFeat('callmade');
+  if (state.decision.surf) {
+    // the wave's call: bank a held ride, or take the clean money
+    if (key === '2') {
+      f.surfCommit = SURF.commitSecs;
+      say(`RIDING THE WALL. Hold the band ${SURF.commitSecs} seconds, Seven — crest ash is the fare.`, 5);
+    } else {
+      state.credits += Math.round(SURF.breakPay * state.mods.decisionPay);
+      say('BREAKING AWAY. Clean wings, honest money, the wall can walk alone.', 5);
+    }
+    state.decision = null;
+    return;
+  }
   if (key === '2' && isNight(state.sortie)) {
     // go around in the dark: fuel and glass are the price of a second look
     f.pressedOn = true; state.pressOnTarget = true;
@@ -349,6 +362,27 @@ function tick(now) {
     const f = state.f, so = state.sortie;
     const prevAsh = f.ash, prevWashed = f.washed;
     stepFlight(f, so, state.mods, readInput(), dt);
+    const surfEvent = stepSurf(f, so, state.mods, dt);
+    if (f.surfBest >= 12) awardFeat('wallrider');
+    if (surfEvent === 'entered' && !state.surfCallFired && !state.decision) {
+      state.surfCallFired = true;
+      state.decision = surfDecisionCall(f, so, state.mods);
+      sfx.call();
+    } else if (surfEvent === 'banked') {
+      const pay = Math.round(SURF.commitPay * state.mods.decisionPay);
+      state.credits += pay;
+      feedback(`WALL RIDE BANKED +${pay}cr · ASH ${Math.round(f.ash)}%`);
+      state.radio = { who: 'Maren · Rim Station',
+        line: `You rode the wall itself, Seven. ${pay} credits and grey wings — wash when you can.` };
+      sfx.ring();
+    } else if (surfEvent === 'broke') {
+      feedback('RIDE BROKEN — THE WAVE KEEPS THE BONUS');
+    } else if (surfEvent === 'swallowed') {
+      feedback('IN THE FACE — NO LIFT IN HERE, GET OUT');
+      state.radio = { who: 'Tomas · Observatory',
+        line: 'You are inside the wall, Seven. That air only goes down. Out, now.' };
+      sfx.damage();
+    }
     if (state.wingman) {
       stepWingman(state.wingman, f, so, dt);
       if (state.wingman.event === 'delivered') wingmanDelivered();
@@ -466,6 +500,40 @@ if (shot) {
   state.stars = { 1: 3, 2: 3, 3: 2, 4: 2, 5: 3, 6: 2, 7: 2 };
   ['ashplow', 'washbar', 'bigfloats', 'tank', 'trimtab', 'wiper'].forEach((id) => state.owned.add(id));
   ['cleanwings', 'skimwash', 'ringstreak', 'greased', 'callmade', 'squallbath'].forEach((id) => state.feats.add(id));
+  if (shot === 'duel') {
+    // the cover is the wall-surf moment on sortie 7, dusk: the bow
+    // wave carrying her, ring ahead, the wave's call open
+    startSortie(SORTIES[6]);
+    const g = state.f;
+    Object.assign(g, {
+      x: 16, y: 0, alt: 1520, heading: 84, speed: 142, bank: 24, pitch: 2,
+      throttle: 0.58, ash: 46, fuel: 96, score: 24180, streakTime: 31, mult: 2,
+      wall: 118, rings: 2, podsHit: 2, evacuees: 0, glass: 20, flap: 0, vspeed: 640,
+      surfRide: 6.4, surfCommit: 3.6, surfTime: 18, surfBest: 9.2, surfEntered: true,
+    });
+    g.damage.floatR = 44; g.damage.engineR = 74;
+    g.feedback = 'ON THE WAVE  +616'; g.feedbackT = 99;
+    g.surf = surfState(g, state.sortie);
+    state.stage = 2; state.surfCallFired = true;
+    state.wingman = newWingman(g);
+    Object.assign(state.wingman, { x: 108, y: -605, alt: 1660, ash: 31, slotDist: 84, quality: 'tight', bank: 21 });
+    state.radio = { who: 'Ilya · Second Seven',
+      line: 'Surfing the wall itself, Seven. Hold the band — I have your left wing.' };
+    state.objectives = [
+      { label: 'Thread the departure ring', done: true, points: 600 },
+      { label: 'Drop 4 sensor pods (Space)', done: false, active: true, points: 3600 },
+      { label: 'Lift 3 souls at The Boiling Shore', done: false, points: 800 },
+      { label: 'Bonus: wash ash on a skim', done: true, points: 500 },
+      { label: 'Land Lake Lane 4, graded', done: false, points: 1000 },
+    ];
+    state.target = { kind: 'pod', x: 808, y: -212, alt: 1560, label: 'POD RING 3/4 · SPACE', points: 900 };
+    state.approach = null;
+    state.decision = surfDecisionCall(g, state.sortie, state.mods);
+    state.credits = 2140; state.souls = 38; state.unlocked = 8;
+    state.stars = { 1: 3, 2: 3, 3: 2, 4: 2, 5: 3, 6: 2 };
+    ['ashplow', 'washbar', 'bigfloats', 'tank', 'trimtab', 'gust'].forEach((id) => state.owned.add(id));
+    ['cleanwings', 'skimwash', 'ringstreak', 'greased', 'callmade', 'wallrider'].forEach((id) => state.feats.add(id));
+  }
   if (shot === 'cockpit') { state.camera = 'cockpit'; state.decision = null; f.glass = 72; }
   if (shot === 'campaign') {
     state.decision = null;

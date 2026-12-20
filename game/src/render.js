@@ -24,6 +24,7 @@
 import { FRONTS, MULTIPLIERS, RADIO, REFITS, FEATS, SORTIES } from './data.js';
 import { ZONES, bearingTo, fmtClock, squallAt, stallSpeed, weatherFor } from './flight.js';
 import { FLARE_PATH, isNight } from './night.js';
+import { surfState } from './surf.js';
 
 export const W = 1600, H = 900;
 const INK = '#f4f1e8', DIM = '#b9c4d6', ORANGE = '#ff8a2a', RED = '#ff4b3e';
@@ -53,7 +54,7 @@ function drawSky(c, s) {
   if (isNight(s.sortie)) return drawNightSky(c, s);
   const g = c.createLinearGradient(0, 0, 0, 620);
   g.addColorStop(0, '#1b2450'); g.addColorStop(0.42, '#4a3a72');
-  g.addColorStop(0.72, '#c65a4e'); g.addColorStop(1, '#ffb35c');
+  g.addColorStop(0.72, '#d95f43'); g.addColorStop(1, '#ff9a4d');
   c.fillStyle = g; c.fillRect(0, 0, W, H);
   // low dawn sun, left of the vent column
   const sunX = 470 - (s.f.heading - 82) * 2.2, sunY = 468;
@@ -62,6 +63,10 @@ function drawSky(c, s) {
   sg.addColorStop(1, 'rgba(255,150,80,0)');
   c.fillStyle = sg; c.fillRect(sunX - 280, sunY - 280, 560, 560);
   c.fillStyle = '#ffe9bd'; c.beginPath(); c.arc(sunX, sunY, 34, 0, 7); c.fill();
+  const cg2 = c.createRadialGradient(800, 540, 30, 800, 540, 560);
+  cg2.addColorStop(0, 'rgba(255,166,88,0.42)'); cg2.addColorStop(0.55, 'rgba(240,120,80,0.20)');
+  cg2.addColorStop(1, 'rgba(230,110,80,0)');
+  c.fillStyle = cg2; c.fillRect(220, 0, 1160, 900);
   // dawn stars fading up top
   c.fillStyle = 'rgba(255,255,255,0.7)';
   for (let i = 0; i < 70; i++) {
@@ -138,7 +143,7 @@ function drawTerrain(c, s) {
   // the lake: turquoise, dawn-lit, filling the lower frame
   const lg = c.createLinearGradient(0, 560, 0, H);
   if (night) { lg.addColorStop(0, '#1a7494'); lg.addColorStop(0.35, '#1490a8'); lg.addColorStop(1, '#0a4d70'); }
-  else { lg.addColorStop(0, '#1d7f8c'); lg.addColorStop(0.35, '#17a2a8'); lg.addColorStop(1, '#0b5e74'); }
+  else { lg.addColorStop(0, '#1595a8'); lg.addColorStop(0.35, '#12b5b0'); lg.addColorStop(1, '#0a6d84'); }
   c.fillStyle = lg;
   c.beginPath(); c.moveTo(0, 592);
   c.quadraticCurveTo(W * 0.5, 548, W, 596); c.lineTo(W, H); c.lineTo(0, H); c.closePath(); c.fill();
@@ -340,7 +345,7 @@ function drawLane(c, s) {
       c.fillRect(x - 2, y + 4, 4, 16 - t * 9);
     }
   }
-  text(c, 'LAKE LANE 4', cx, 640, 21, 'rgba(255,233,189,0.92)', 'center', 800);
+  text(c, 'LAKE LANE 4', cx - 270, 618, 19, 'rgba(255,233,189,0.92)', 'center', 800);
 }
 
 function drawAsh(c, s) {
@@ -580,15 +585,68 @@ function drawApproach(c, s, cockpit = false) {
     x + w - 20, y + 29, 16, a.decision ? RED : f.glass > 70 ? RED : DIM, 'right', 900);
 }
 
+
+// The bow wave: when the wall's face is near, its compressed-air
+// shelf curls over the lake like a breaking wave — layered ash arcs
+// rim-lit orange, crest billows rolling, ash streaming past the
+// aeroplane at wave speed. This is the surf, drawn where it is flown.
+function drawSurfWave(c, s) {
+  const st = s.f.surf ?? surfState(s.f, s.sortie);
+  if (st.ahead > 1700 || st.zone === 'clear' && st.ahead > 1400) return;
+  const near = Math.max(0, Math.min(1, 1 - Math.max(0, st.ahead - 200) / 1300));
+  const cx = 820, cy = 1030 - near * 40;
+  const bands = [
+    [716, 152, 'rgba(88,74,128,0.55)'], [620, 130, 'rgba(66,56,106,0.62)'],
+    [532, 106, 'rgba(48,42,82,0.68)'], [456, 78, 'rgba(134,114,176,0.58)'],
+  ];
+  for (const [r, w, col] of bands) {
+    c.strokeStyle = col; c.lineWidth = w;
+    c.beginPath(); c.arc(cx, cy, r, Math.PI * 1.06, Math.PI * 1.94); c.stroke();
+  }
+  // orange rim where dawn catches the crest, rolling billows on it
+  c.strokeStyle = 'rgba(255,150,70,0.85)'; c.lineWidth = 7;
+  c.beginPath(); c.arc(cx, cy, 772, Math.PI * 1.10, Math.PI * 1.90); c.stroke();
+  c.strokeStyle = 'rgba(255,205,140,0.55)'; c.lineWidth = 3;
+  c.beginPath(); c.arc(cx, cy, 746, Math.PI * 1.12, Math.PI * 1.88); c.stroke();
+  for (let i = 0; i < 11; i++) {
+    const a = Math.PI * (1.14 + i * 0.072) + Math.sin(s.t * 0.7 + i * 1.9) * 0.012;
+    const r = 758 + Math.sin(s.t * 1.1 + i * 2.3) * 16;
+    const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+    const br = 56 + rnd(i + 3100) * 46;
+    const g = c.createRadialGradient(x - br * 0.3, y - br * 0.3, 4, x, y, br);
+    g.addColorStop(0, 'rgba(168,148,196,0.80)'); g.addColorStop(0.6, 'rgba(82,70,122,0.72)');
+    g.addColorStop(1, 'rgba(52,44,82,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(x, y, br, 0, 7); c.fill();
+    c.strokeStyle = 'rgba(255,160,80,0.65)'; c.lineWidth = 3.5;
+    c.beginPath(); c.arc(x, y, br * 0.84, Math.PI * 0.55, Math.PI * 1.25); c.stroke();
+  }
+  // ash streaming off the crest, past the aeroplane, at wave speed
+  const stream = st.zone === 'surf' ? 0.35 + st.quality * 0.65 : near * 0.4;
+  if (stream > 0.05) {
+    for (let i = 0; i < 46; i++) {
+      const speed = 620 + rnd(i + 3200) * 520;
+      const x = W - ((rnd(i + 3300) * 1500 + s.t * speed) % 1500);
+      const y = 270 + rnd(i + 3400) * 420 + Math.sin(s.t * 3 + i) * 7;
+      const len = 46 + rnd(i + 3500) * 110;
+      c.strokeStyle = `rgba(235,220,245,${0.34 * stream})`; c.lineWidth = 2.4;
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x + len, y - len * 0.10); c.stroke();
+      if (i % 3 === 0) {
+        c.fillStyle = `rgba(255,170,90,${0.8 * stream})`;
+        c.beginPath(); c.arc(x, y, 2.6, 0, 7); c.fill();
+      }
+    }
+  }
+}
+
 // ---------------------------------------------------------------- plane
 // Big twin-prop amphibian, chase view, banked with the flight model.
 // Ash dusting on the wings follows the real ash load; spray flies when
 // she skims. Drawn as one authored vector aeroplane, no image files.
 function drawPlane(c, s, o = {}) {
   const f = s.f;
-  const cx = o.x ?? 800, cy = o.y ?? (588 + Math.sin(s.t * 1.7) * 4);
+  const cx = o.x ?? 800, cy = o.y ?? (535 + Math.sin(s.t * 1.7) * 4);
   const bank = o.bank ?? f.bank, damage = o.damage ?? f.damage;
-  c.save(); c.translate(cx, cy); c.scale(o.scale ?? 0.94, o.scale ?? 0.94);
+  c.save(); c.translate(cx, cy); c.scale(o.scale ?? 0.78, o.scale ?? 0.78);
   c.rotate((bank * Math.PI) / 180 * 0.82);
   const ashA = (o.ash ?? f.ash) / 100;
   // spray / wake when low over the lake
@@ -770,13 +828,14 @@ function drawWingman(c, s) {
   const tag = w.mode === 'dispatched' ? 'SECOND SEVEN — AWAY'
     : w.mode === 'returning' ? 'SECOND SEVEN — RETURNING'
     : 'ILYA · SECOND SEVEN';
-  s._wingTag = { x, y: y + 56, tag,
+  s._wingTag = { x, y: y - 96, tag,
     tight: w.quality === 'tight' && w.mode === 'formation' };
 }
 function drawWingmanTag(c, s) {
   const t = s._wingTag;
   if (!t) return;
   const tw = t.tag.length * 11.4 + 36;
+  if (s.camera === 'cockpit') t.x -= 170;
   rr(c, t.x - tw / 2, t.y, tw, 34, 17);
   c.fillStyle = 'rgba(8,26,30,0.88)'; c.fill();
   c.strokeStyle = t.tight ? 'rgba(46,230,200,0.75)' : 'rgba(255,138,42,0.85)';
@@ -807,12 +866,12 @@ function drawRing(c, s) {
   }
   c.restore();
   // label rides inside the top of the ring, clear of the HUD feedback
-  const lw = Math.min(400, t.label.length * 13.2);
-  rr(c, rx + 34 - lw / 2, ry - R + 12, lw, 36, 18);
+  const lw = Math.min(340, t.label.length * 12.4 + 28);
+  rr(c, rx - lw / 2, ry - R + 12, lw, 36, 18);
   c.fillStyle = 'rgba(10,16,34,0.72)'; c.fill();
   c.strokeStyle = 'rgba(255,201,77,0.55)'; c.lineWidth = 1.5; c.stroke();
-  text(c, t.label, rx + 34, ry - R + 38, 21, GOLD, 'center', 900);
-  text(c, `${Math.round(dist)} m`, rx, ry + R + 34, 21, INK, 'center', 800);
+  text(c, t.label, rx, ry - R + 38, 20, GOLD, 'center', 900);
+  text(c, `${Math.round(dist)} m`, rx, ry - R + 74, 20, INK, 'center', 800);
   // target box + leader line from the nose
   c.strokeStyle = 'rgba(255,201,77,0.65)'; c.lineWidth = 2; c.setLineDash([7, 7]);
   c.beginPath(); c.moveTo(800, 500); c.lineTo(rx, ry); c.stroke(); c.setLineDash([]);
@@ -866,6 +925,7 @@ function tape(c, x, y, h, value, step, label, stall, warnAt) {
 function drawHUD(c, s, cockpit = false) {
   const f = s.f, sortie = s.sortie, mods = s.mods;
   const stall = stallSpeed(f.ash, mods, f.flap);
+  const surf = f.surf ?? surfState(f, sortie);
 
   // ---- top centre: ash wall countdown giant, heading tape, multiplier
   panel(c, 520, 14, 560, 118);
@@ -987,6 +1047,13 @@ function drawHUD(c, s, cockpit = false) {
   c.fillStyle = '#fff';
   c.beginPath(); c.moveTo(0, -13); c.lineTo(8, 10); c.lineTo(0, 4); c.lineTo(-8, 10); c.closePath(); c.fill();
   c.restore();
+  const chartSurf = f.surf ?? surfState(f, sortie);
+  const frontPx = cx0 + chartSurf.frontX * sc;
+  c.fillStyle = 'rgba(255,138,42,0.30)';
+  c.fillRect(frontPx - 950 * sc, cy0 - 96, 950 * sc, 192);
+  c.strokeStyle = ORANGE; c.lineWidth = 3;
+  c.beginPath(); c.moveTo(frontPx, cy0 - 96); c.lineTo(frontPx, cy0 + 96); c.stroke();
+  text(c, 'WALL', frontPx + 4, cy0 + 90, 12, ORANGE, 'left', 900);
   text(c, 'ASH', cx0 + 500 * sc, cy0 - 300 * sc + 4, 13, '#d8ccff', 'center', 900);
   text(c, 'SQUALL →', cx0 + sqNow.x * sc, cy0 + sqNow.y * sc + 4, 13, '#dff2ff', 'center', 900);
   // radio
@@ -1038,13 +1105,34 @@ function drawHUD(c, s, cockpit = false) {
   const sqB = bearingTo(f, squallAt(sortie, f.time));
   text(c, `SQUALL WASH ${(sqB.dist / 1000).toFixed(1)} km ${sqB.point} · drifting ${wx.drift}`,
     1272, 542, 14, '#aee6ff', 'left', 800);
-  if (f.env?.inColumn) text(c, '▲ IN ASH COLUMN — LOADING', 1419, 574, 19, ORANGE, 'center', 900);
+  if (surf.zone === 'surf') text(c, '▲ SURFING — CREST ASH LOADING', 1419, 574, 16.5, ORANGE, 'center', 900);
+  else if (surf.zone === 'wall') text(c, '▲ IN THE FACE — GET OUT', 1419, 574, 19, RED, 'center', 900);
+  else if (f.env?.inColumn) text(c, '▲ IN ASH COLUMN — LOADING', 1419, 574, 19, ORANGE, 'center', 900);
   else if (f.env?.skimming) text(c, '▼ SKIM WASH — ASH COMING OFF', 1419, 574, 19, TEAL, 'center', 900);
   else if (f.env?.inSquall) text(c, '▼ SQUALL WASH', 1419, 574, 19, TEAL, 'center', 900);
   else if (f.env?.thermal > 120) text(c, `▲ VENT THERMAL +${Math.round(f.env.thermal)} FPM`, 1419, 574, 19, GOLD, 'center', 900);
   else text(c, f.ash > 38 ? '▲ WINGS DIRTY — PLAN A WASH' : 'WINGS CLEAN — SHORTCUT IS OPEN', 1419, 574, 16.5,
     f.ash > 38 ? ORANGE : TEAL, 'center', 900);
 
+  if (surf.zone === 'surf' && !cockpit) {
+    panel(c, 512, 640, 576, 64);
+    c.strokeStyle = ORANGE; c.lineWidth = 2.5; rr(c, 512, 640, 576, 64, 12); c.stroke();
+    text(c, `SURFING THE BOW WAVE · +${surf.lift} FPM · +${surf.speedBoost} KT`,
+      800, 664, 20, ORANGE, 'center', 900);
+    // band gauge: face at left, clean air at right, you are the marker
+    const gx0 = 548, gx1 = 1052, gy2 = 682;
+    const bg = c.createLinearGradient(gx0, 0, gx1, 0);
+    bg.addColorStop(0, RED); bg.addColorStop(0.45, ORANGE); bg.addColorStop(1, TEAL);
+    c.fillStyle = '#1c2745'; rr(c, gx0, gy2 - 7, gx1 - gx0, 14, 7); c.fill();
+    c.fillStyle = bg; rr(c, gx0, gy2 - 7, gx1 - gx0, 14, 7); c.globalAlpha = 0.75; c.fill(); c.globalAlpha = 1;
+    const mx = gx0 + surf.bandPos * (gx1 - gx0);
+    c.fillStyle = '#fff'; c.beginPath();
+    c.moveTo(mx, gy2 - 16); c.lineTo(mx - 8, gy2 + 2); c.lineTo(mx + 8, gy2 + 2); c.closePath(); c.fill();
+    text(c, 'FACE', gx0, gy2 + 18, 12, RED, 'left', 900);
+    text(c, f.surfCommit > 0 ? `HOLD ${f.surfCommit.toFixed(1)}s` : `RIDE ${(f.surfRide ?? 0).toFixed(1)}s`,
+      800, gy2 + 18, 13, GOLD, 'center', 900);
+    text(c, 'CLEAN AIR', gx1, gy2 + 18, 12, TEAL, 'right', 900);
+  }
   if (s.decision) drawDecision(c, s);
   drawApproach(c, s, cockpit);
 
@@ -1352,12 +1440,12 @@ export function draw(c, s) {
   if (s.screen === 'campaign') return drawCampaign(c, s);
   if (s.screen === 'landing') return drawLanding(c, s);
   if (s.screen === 'title') return drawTitle(c, s);
-  drawSky(c, s); drawTerrain(c, s); drawAsh(c, s); drawThermals(c, s);
+  drawSky(c, s); drawTerrain(c, s); drawAsh(c, s); drawThermals(c, s); drawSurfWave(c, s);
   drawFlarePath(c, s, s.camera === 'cockpit');
   if (!(isNight(s.sortie) && s.target?.kind === 'land')) drawRing(c, s);
   drawWingman(c, s);
   if (s.camera === 'cockpit') drawCockpit(c, s);
-  else drawPlane(c, s, isNight(s.sortie) ? { y: 512 } : {});
+  else drawPlane(c, s, isNight(s.sortie) ? { y: 528 } : {});
   drawWingmanTag(c, s);
   drawHUD(c, s, s.camera === 'cockpit');
   if (s.paused && !s.shotMode) {

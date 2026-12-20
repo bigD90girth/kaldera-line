@@ -30,6 +30,7 @@ export function newFlight(sortie, mods) {
     glass: 0, // ash dusting on cockpit glass 0..100
     wall: sortie.wall, time: 0, landed: false, crashed: false,
     feedback: '', feedbackT: 0, cleanTime: 0,
+    surf: null, surfTime: 0, surfBest: 0, surfScore: 0, surfRide: 0, surfCommit: 0, surfEntered: false,
   };
 }
 

@@ -72,6 +72,18 @@ all three prices at once.
   and refuse the job until you give her a steady aeroplane to form
   on. The formation pill by the heading tape reads her distance,
   her ash load, and whether she can take work.
+- **You can surf the ash wall.** The wall walks in behind a bow
+  wave of compressed air, and the band just ahead of its face is
+  flyable: hold station there and the wave carries you — up to
+  +780 fpm and +26 kt for free, points ticking while the ride
+  holds, a band gauge under the aeroplane showing face at one end
+  and clean air at the other. The fare is crest ash streaming onto
+  the wings and rough air that fights your bank. Drift back into
+  the face and the bargain ends — heavy ash, sinking air, no lift.
+  The first time the wave picks you up, Maren makes the call: break
+  away clean for 180cr, or ride the wall eight seconds for 420cr
+  and land grey. The chart draws the front and its band, so the
+  ride is a place you can plan for, not weather that happens to you.
 - **The wash rack moves.** The rain squall drifts on a wind-driven
   path that changes every sortie, so the chart marker, the drift
   arrow and the HUD guidance — SQUALL WASH 1.1 km SE, drifting E —
